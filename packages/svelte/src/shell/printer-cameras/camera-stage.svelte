@@ -46,6 +46,7 @@
     onSave,
     playing = $bindable(false),
     shortcuts = false,
+    autoplay = false,
   }: {
     camera: Camera;
     overview?: boolean;
@@ -68,7 +69,14 @@
     playing?: boolean;
     /** F expands the camera and Space plays or stops it, as on a printer's page. */
     shortcuts?: boolean;
+    /** Play the live view while the picture is on screen in a shown tab. */
+    autoplay?: boolean;
   } = $props();
+
+  // The camera whose live view waits for the person's play. It is kept here
+  // because the workspace mounts the picture again, and by name so that
+  // another camera in the same place is not held.
+  let heldName = $state<string>();
 
   let stage: HTMLDivElement | undefined = $state();
   let expanded = $state(false);
@@ -222,165 +230,178 @@
 </script>
 
 {#snippet picture()}
-  <CameraPicture
-    {camera}
-    {pictures}
-    {alt}
-    {watch}
-    {socket}
-    {view}
-    bind:playing
-    edgeControls
-    actions={tools.overview ? undefined : tools.content}
-    class="w-full rounded-sm"
-  >
-    {#if overview || fullscreenAvailable}<Button
-        data-camera-fullscreen=""
-        variant="secondary"
-        size="icon-lg"
-        class={[
-          'camera-glass absolute end-3 top-3 z-20 min-h-touch-target min-w-touch-target',
-          tools.overview && 'camera-overview-fullscreen',
-        ]}
-        label={expanded
-          ? t('printerCameras.fullscreenExit')
-          : t('printerCameras.fullscreen')}
-        aria-keyshortcuts={shortcuts || expanded ? 'F' : undefined}
-        onclick={() => void expand()}
-      >
-        {#if expanded}
-          <XIcon class="size-6" aria-hidden="true" />
-        {:else}
+  <!-- Keyed, so another camera starts as a new picture, playing while it
+       is seen (ADR-20261119-pxn). -->
+  {#key camera.name}
+    <CameraPicture
+      {camera}
+      {pictures}
+      {alt}
+      {watch}
+      {socket}
+      {view}
+      bind:playing
+      {autoplay}
+      bind:held={
+        () => heldName === camera.name,
+        (held: boolean) => {
+          heldName = held ? camera.name : undefined;
+        }
+      }
+      edgeControls
+      actions={tools.overview ? undefined : tools.content}
+      class="w-full rounded-sm"
+    >
+      {#if overview || fullscreenAvailable}<Button
+          data-camera-fullscreen=""
+          variant="secondary"
+          size="icon-lg"
+          class={[
+            'camera-glass absolute end-3 top-3 z-20 min-h-touch-target min-w-touch-target',
+            tools.overview && 'camera-overview-fullscreen',
+          ]}
+          label={expanded
+            ? t('printerCameras.fullscreenExit')
+            : t('printerCameras.fullscreen')}
+          aria-keyshortcuts={shortcuts || expanded ? 'F' : undefined}
+          onclick={() => void expand()}
+        >
+          {#if expanded}
+            <XIcon class="size-6" aria-hidden="true" />
+          {:else}
+            <span
+              class="slicer-icon inline-block size-6 shrink-0 bg-current"
+              style:--icon={`url("${fullscreenIcon}")`}
+              aria-hidden="true"
+            ></span>
+          {/if}
+        </Button>{/if}
+      {#if view === undefined && !tools.overview}
+        <Button
+          data-camera-generic-settings=""
+          variant="secondary"
+          size="icon-lg"
+          class={[
+            'camera-glass absolute end-3 bottom-3 z-20 min-h-touch-target min-w-touch-target',
+            settingsOpen && 'opacity-0',
+          ]}
+          tabindex={settingsOpen ? -1 : undefined}
+          aria-hidden={settingsOpen}
+          label={t('printerCameras.settings')}
+          onclick={async () => {
+            if (document.fullscreenElement !== null)
+              await document.exitFullscreen();
+            settingsOpen = true;
+          }}
+        >
           <span
             class="slicer-icon inline-block size-6 shrink-0 bg-current"
-            style:--icon={`url("${fullscreenIcon}")`}
+            style:--icon={`url("${settingsIcon}")`}
             aria-hidden="true"
           ></span>
-        {/if}
-      </Button>{/if}
-    {#if view === undefined && !tools.overview}
-      <Button
-        data-camera-generic-settings=""
-        variant="secondary"
-        size="icon-lg"
-        class={[
-          'camera-glass absolute end-3 bottom-3 z-20 min-h-touch-target min-w-touch-target',
-          settingsOpen && 'opacity-0',
-        ]}
-        tabindex={settingsOpen ? -1 : undefined}
-        aria-hidden={settingsOpen}
-        label={t('printerCameras.settings')}
-        onclick={async () => {
-          if (document.fullscreenElement !== null)
-            await document.exitFullscreen();
-          settingsOpen = true;
-        }}
-      >
-        <span
-          class="slicer-icon inline-block size-6 shrink-0 bg-current"
-          style:--icon={`url("${settingsIcon}")`}
-          aria-hidden="true"
-        ></span>
-      </Button>
-    {/if}
-    {#if tools.overview && onOpenDetail}
-      <Button
-        data-camera-open-detail=""
-        variant="secondary"
-        size="icon-lg"
-        class="camera-overview-detail camera-glass absolute end-3 z-20 min-h-touch-target min-w-touch-target"
-        label={t('printerCameras.openDetail')}
-        onclick={onOpenDetail}
-      >
-        <ExternalLinkIcon class="size-4" aria-hidden="true" />
-      </Button>
-    {/if}
-    {#if overview && !expanded && problems.length > 0}
-      <div
-        data-part="camera-problems"
-        class="pointer-events-auto absolute end-3 top-20 z-20"
-      >
-        <Popover>
-          <PopoverTrigger>
-            {#snippet child({ props })}
-              <Button
-                {...props}
-                variant="secondary"
-                size="icon-lg"
-                class={[
-                  'camera-glass min-h-touch-target min-w-touch-target',
-                  hasError ? 'text-destructive' : 'text-state-attention-text',
-                ]}
-                label={t(
-                  hasError
-                    ? 'printerCameras.problemErrorSummary'
-                    : 'printerCameras.problemWarningSummary',
-                )}
-              >
-                <TriangleAlertIcon
+        </Button>
+      {/if}
+      {#if tools.overview && onOpenDetail}
+        <Button
+          data-camera-open-detail=""
+          variant="secondary"
+          size="icon-lg"
+          class="camera-overview-detail camera-glass absolute end-3 z-20 min-h-touch-target min-w-touch-target"
+          label={t('printerCameras.openDetail')}
+          onclick={onOpenDetail}
+        >
+          <ExternalLinkIcon class="size-4" aria-hidden="true" />
+        </Button>
+      {/if}
+      {#if overview && !expanded && problems.length > 0}
+        <div
+          data-part="camera-problems"
+          class="pointer-events-auto absolute end-3 top-20 z-20"
+        >
+          <Popover>
+            <PopoverTrigger>
+              {#snippet child({ props })}
+                <Button
+                  {...props}
+                  variant="secondary"
+                  size="icon-lg"
                   class={[
-                    'size-5',
+                    'camera-glass min-h-touch-target min-w-touch-target',
                     hasError ? 'text-destructive' : 'text-state-attention-text',
                   ]}
-                  aria-hidden="true"
-                />
-              </Button>
-            {/snippet}
-          </PopoverTrigger>
-          <PopoverContent align="end" side="left" class="w-64 max-w-full">
-            <p class="mb-1 text-xs text-muted-foreground">{camera.name}</p>
-            <h3 class="mb-2 font-semibold">{t('printerCameras.problems')}</h3>
-            <ul class="space-y-2 text-sm">
-              {#each problems as problem (problem.id)}
-                <li class="flex items-start gap-2">
+                  label={t(
+                    hasError
+                      ? 'printerCameras.problemErrorSummary'
+                      : 'printerCameras.problemWarningSummary',
+                  )}
+                >
                   <TriangleAlertIcon
                     class={[
-                      'mt-0.5 size-4 shrink-0',
-                      problem.severity === 'error'
+                      'size-5',
+                      hasError
                         ? 'text-destructive'
                         : 'text-state-attention-text',
                     ]}
                     aria-hidden="true"
                   />
-                  <span
-                    ><span class="sr-only"
-                      >{t(
+                </Button>
+              {/snippet}
+            </PopoverTrigger>
+            <PopoverContent align="end" side="left" class="w-64 max-w-full">
+              <p class="mb-1 text-xs text-muted-foreground">{camera.name}</p>
+              <h3 class="mb-2 font-semibold">{t('printerCameras.problems')}</h3>
+              <ul class="space-y-2 text-sm">
+                {#each problems as problem (problem.id)}
+                  <li class="flex items-start gap-2">
+                    <TriangleAlertIcon
+                      class={[
+                        'mt-0.5 size-4 shrink-0',
                         problem.severity === 'error'
-                          ? 'printerCameras.problemError'
-                          : 'printerCameras.problemWarning',
-                      )}</span
-                    >{problem.message}</span
-                  >
-                </li>
-              {/each}
-            </ul>
-          </PopoverContent>
-        </Popover>
+                          ? 'text-destructive'
+                          : 'text-state-attention-text',
+                      ]}
+                      aria-hidden="true"
+                    />
+                    <span
+                      ><span class="sr-only"
+                        >{t(
+                          problem.severity === 'error'
+                            ? 'printerCameras.problemError'
+                            : 'printerCameras.problemWarning',
+                        )}</span
+                      >{problem.message}</span
+                    >
+                  </li>
+                {/each}
+              </ul>
+            </PopoverContent>
+          </Popover>
+        </div>
+      {/if}
+      <div
+        class="pointer-events-none absolute inset-0 z-10"
+        data-part="camera-overlay"
+      >
+        {@render overlay?.(camera)}
       </div>
-    {/if}
-    <div
-      class="pointer-events-none absolute inset-0 z-10"
-      data-part="camera-overlay"
-    >
-      {@render overlay?.(camera)}
-    </div>
-    <CameraSettingsPanel
-      bind:open={settingsOpen}
-      title={t('printerCameras.settings')}
-      description={camera.name}
-    >
-      <CameraDetails
-        {camera}
-        {declared}
-        {deviceId}
-        {pushUrl}
-        {writable}
-        {busy}
-        {fault}
-        {onSave}
-      />
-    </CameraSettingsPanel>
-  </CameraPicture>
+      <CameraSettingsPanel
+        bind:open={settingsOpen}
+        title={t('printerCameras.settings')}
+        description={camera.name}
+      >
+        <CameraDetails
+          {camera}
+          {declared}
+          {deviceId}
+          {pushUrl}
+          {writable}
+          {busy}
+          {fault}
+          {onSave}
+        />
+      </CameraSettingsPanel>
+    </CameraPicture>
+  {/key}
 {/snippet}
 
 <svelte:window onkeydown={pageKeydown} />

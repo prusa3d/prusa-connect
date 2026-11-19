@@ -8,6 +8,10 @@
   An H.264 live view tries WebRTC first and falls back to the live socket
   when WebRTC does not connect. Once one view on the page has fallen back,
   every other one goes to the socket first.
+
+  With autoplay the live view also starts while the picture is seen and stops
+  while it is not (ADR-20261119-pxn). A stop the person pressed, or a view
+  that did not start, holds it until they press play.
 -->
 <script lang="ts">
   import PlayIcon from '@lucide/svelte/icons/play';
@@ -23,6 +27,7 @@
   import WebrtcView from './webrtc-view.svelte';
   import { cameraTools } from './camera-tools.svelte';
   import { turnClasses } from './turn';
+  import { whileSeen } from './while-seen';
   const tools = cameraTools();
 
   let {
@@ -33,6 +38,8 @@
     socket,
     view,
     playing = $bindable(false),
+    autoplay = false,
+    held = $bindable(false),
     class: className,
     children,
     edgeControls = false,
@@ -49,6 +56,11 @@
     view?: Snippet<[Camera]> | undefined;
     /** Whether the live view runs. A stream runs only while somebody asked for it. */
     playing?: boolean;
+    /** Play the live view while the picture is on screen in a shown tab. */
+    autoplay?: boolean;
+    /** Whether the live view waits for the person's play. A host that may
+     * mount the picture again keeps it, so a stop outlasts the picture. */
+    held?: boolean;
     class?: string | undefined;
     /** Drawn over the picture, such as a badge. */
     children?: Snippet;
@@ -125,9 +137,11 @@
   // it is played again.
   let stalled = $state(false);
   let confirmed = $state(false);
+  // An auto-playing view keeps its wish to play, so it starts again when the
+  // camera is served again.
   $effect(() => {
     if (!camera.serving) {
-      playing = false;
+      if (!autoplay) playing = false;
       confirmed = false;
     }
   });
@@ -137,9 +151,12 @@
     confirmed = true;
     if (tools) tools.pictureFailed = false;
   };
+  // Whether the person stopped the live view, or it did not start, is `held`.
+  // Either way it waits for their play, so scrolling never starts it again.
   const fail = (): void => {
     playing = false;
     stalled = true;
+    held = true;
     if (tools) tools.liveFailed = true;
   };
 
@@ -163,6 +180,11 @@
     if (tools) tools.liveFailed = false;
     confirmed = false;
     playing = !playing;
+    held = !playing;
+  };
+
+  const follow = (seen: boolean): void => {
+    if (!held) playing = seen;
   };
 </script>
 
@@ -207,6 +229,7 @@
 <AspectRatio
   ratio={16 / 9}
   class={['relative overflow-hidden bg-muted', className]}
+  {@attach autoplay ? whileSeen(follow) : undefined}
 >
   <!-- The words sit under the pictures, so they show until a picture loads
        over them. A playing live view sits over the still frame: a camera
