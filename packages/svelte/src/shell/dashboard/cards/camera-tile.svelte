@@ -86,6 +86,7 @@
         <CameraStage
           {...feed}
           overview
+          autoplay
           alt={t('dashboard.camera.frame', { name: fallback })}
           declared={undefined}
           deviceId={camera.device_id}
