@@ -4,6 +4,12 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.1.2 - 2026-11-30
+
+### Changed
+
+- Queue estimates include the printer's current print, including prints started outside the queue.
+
 ## 0.1.1 - 2026-11-26
 
 ### Changed
