@@ -790,16 +790,16 @@ func (r *Runner) PrinterFile(ctx context.Context, principal, device, file string
 	return *listing.Entry, nil
 }
 
-// Printing answers what the printer says of its print: how many seconds it
-// still takes, and how far it is in whole percent. Each is zero when it prints
-// nothing or does not say.
-func (r *Runner) Printing(ctx context.Context, device string) (int64, float64) {
-	jobs, err := r.fleet.Jobs(ctx, deviceapi.JobsParams{ID: device})
-	if err != nil || jobs.Current == nil {
-		return 0, 0
+// Current answers the print the printer reports now, or nil when it reports
+// none. principal is the person reading the queue; background reconciliation
+// uses the empty principal instead.
+func (r *Runner) Current(ctx context.Context, principal, device string) (*deviceapi.Job, error) {
+	jobs, err := r.fleet.Jobs(ctx, deviceapi.JobsParams{Principal: principal, ID: device})
+	if err != nil {
+		return nil, err
 	}
 
-	return max(jobs.Current.TimeRemaining, 0), max(jobs.Current.Progress, 0)
+	return jobs.Current, nil
 }
 
 // sourceOf is the file's path in its storage, and empty for a file already on
