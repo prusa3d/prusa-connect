@@ -161,7 +161,7 @@
   aria-label={title}
   class="kiosk flex flex-col gap-4 overflow-y-auto bg-background p-4 text-foreground"
   oncancel={(event: Event) => {
-    // Escape leaves the wall view rather than closing the dialog under it.
+    // Escape leaves the board rather than closing the dialog under it.
     event.preventDefault();
     leave();
   }}

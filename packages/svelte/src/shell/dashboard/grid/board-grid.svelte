@@ -183,7 +183,7 @@
   }
 
   /* On a wall the rows share the height of the screen, under the head of
-     the wall view, and never shrink below a compact row. The fit sets the
+     the board, and never shrink below a compact row. The fit sets the
      height of a row for every density, so its selector outranks the density
      rules above; the density still sets the gap. */
   .board-grid[data-density][data-fit] {

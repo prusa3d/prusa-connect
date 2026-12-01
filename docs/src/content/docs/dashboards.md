@@ -65,11 +65,11 @@ person seeing it.
 
 Each dashboard has a visibility. It follows the roles of your organisation.
 
-| Visibility | Who sees it |
-|---|---|
-| Everybody | every person of the organisation |
-| Operators and administrators | operators and administrators |
-| Administrators only | administrators |
+| Visibility                   | Who sees it                      |
+| ---------------------------- | -------------------------------- |
+| Everybody                    | every person of the organisation |
+| Operators and administrators | operators and administrators     |
+| Administrators only          | administrators                   |
 
 To make, change or delete a dashboard, you need the operator role. Only an
 administrator may make a dashboard visible to administrators only, and only an
@@ -81,7 +81,7 @@ that does not exist.
 
 ## Share a dashboard and show it on a wall
 
-**Wall view** shows the dashboard over the whole screen of this device.
+**board** shows the dashboard over the whole screen of this device.
 **Share** gives two addresses. The first opens the dashboard. The second opens
 it over the whole screen, with nothing that changes it. A person who opens
 either address must be signed in, and must be allowed to see the dashboard.
@@ -92,12 +92,12 @@ For a screen on a wall:
 2. Sign the screen in once with that account.
 3. Open the wall screen address.
 
-The wall view keeps the screen on, and hides the pointer and its buttons
+The board keeps the screen on, and hides the pointer and its buttons
 after a few seconds. Where the browser allows it, the **Full screen** button
-puts the wall over the whole screen, and full screen ends when the wall view
+puts the wall over the whole screen, and full screen ends when the board
 closes. A change saved on another device shows on the wall as soon as it is
-saved. Press Escape to leave the wall view. In full screen the first Escape
-may only leave full screen, and a second Escape leaves the wall view. A card
+saved. Press Escape to leave the board. In full screen the first Escape
+may only leave full screen, and a second Escape leaves the board. A card
 of many printers that has more printers than fit shows how many more there
 are under the list, because nobody scrolls a wall.
 
@@ -133,10 +133,10 @@ printer installs switches dashboards off.
 The server keeps the limits below, so a dashboard stays light enough for a
 printer to serve.
 
-| Limit | Value |
-|---|---|
-| Dashboards | 200 |
-| Cards on one dashboard | 64 |
-| Settings of one card | 4 KiB |
-| Printers whose temperatures one page charts | 8 |
-| Temperature history on a chart | 1 hour |
+| Limit                                       | Value  |
+| ------------------------------------------- | ------ |
+| Dashboards                                  | 200    |
+| Cards on one dashboard                      | 64     |
+| Settings of one card                        | 4 KiB  |
+| Printers whose temperatures one page charts | 8      |
+| Temperature history on a chart              | 1 hour |

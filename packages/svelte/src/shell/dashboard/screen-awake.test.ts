@@ -1,4 +1,4 @@
-// The wall view's wake lock, over a fake browser lock and a fake page.
+// The board's wake lock, over a fake browser lock and a fake page.
 import { describe, expect, it } from 'vitest';
 
 import {

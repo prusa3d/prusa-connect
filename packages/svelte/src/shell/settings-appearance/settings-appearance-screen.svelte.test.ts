@@ -21,6 +21,24 @@ describe('the look', () => {
       await expect.element(sizes.getByText(name)).toBeVisible();
     await expect.element(page.getByLabelText('Skin')).not.toBeInTheDocument();
   });
+
+  it('puts the language choice in Reading', async () => {
+    await render(SettingsAppearanceScreen, {
+      props: { home: new Preferences(null), onlanguage: () => undefined },
+    });
+
+    const reading = page.getByRole('region', { name: 'Reading' });
+    await expect
+      .element(reading.getByRole('group', { name: 'Language' }))
+      .toBeVisible();
+    await expect
+      .element(
+        page
+          .getByRole('region', { name: 'Look' })
+          .getByRole('group', { name: 'Language' }),
+      )
+      .not.toBeInTheDocument();
+  });
 });
 
 describe('the home choice', () => {

@@ -206,7 +206,7 @@
     );
   }
 
-  /* The wall view leaves no one to scroll. */
+  /* The board leaves no one to scroll. */
   :global([data-part='kiosk']) .scroller {
     overflow-y: hidden;
   }

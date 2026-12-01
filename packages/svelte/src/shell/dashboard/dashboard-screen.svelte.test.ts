@@ -529,7 +529,7 @@ describe('the dashboard screen', () => {
       .not.toBeInTheDocument();
   });
 
-  it('draws the wall view, which leaves on Escape', async () => {
+  it('draws the board, which leaves on Escape', async () => {
     const { moves } = await open({ id: 4, kiosk: true });
 
     await expect
@@ -546,7 +546,7 @@ describe('the dashboard screen', () => {
     expect(moves.kiosk).toEqual([false]);
   });
 
-  it('puts the wall view over the whole screen and takes it back', async () => {
+  it('puts the board over the whole screen and takes it back', async () => {
     onTestFinished(async () => {
       if (document.fullscreenElement !== null) await document.exitFullscreen();
     });
@@ -599,7 +599,7 @@ describe('the dashboard screen', () => {
     await open({ id: 4, kiosk: true });
 
     await expect
-      .element(page.getByRole('button', { name: 'Leave the wall view' }))
+      .element(page.getByRole('button', { name: 'Leave the board' }))
       .toBeVisible();
     await expect
       .element(page.getByRole('button', { name: 'Full screen' }))

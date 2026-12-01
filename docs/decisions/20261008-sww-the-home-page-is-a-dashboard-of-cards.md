@@ -9,12 +9,14 @@ tags:
   - frontend
   - modules
 ---
+
 # ADR-20261008-sww: the home page is a dashboard of cards
 
 - status: accepted
 - date: 2026-10-08
 
 <!-- nav:related -->
+
 > [!NOTE]
 > Index: [decisions](README.md) | Supersedes rule 12 of [ADR-20260911-4p6](20260911-4p6-a-module-extends-the-ui-through-one-library-and-four-slots.md) and its two rejected rows for a `dashboard` slot and a settings schema | Adds a slot under [ADR-20260929-nqd](20260929-nqd-the-module-slots-come-from-one-registry.md)
 
@@ -73,7 +75,7 @@ the card in its manifest and registers a component for it.
 13. Keep the home choice of Settings, Appearance. `dashboard` becomes its
     default, and the choices that open a printer or the printer listing stay.
 14. Give every dashboard the address `/dashboards/<id>`. Add `?kiosk=1` to
-    draw it over the whole screen for a wall, signed in. The wall view keeps
+    draw it over the whole screen for a wall, signed in. The board keeps
     the screen awake, hides the pointer when idle, and changes nothing.
 
 ### the card a module adds
@@ -134,7 +136,7 @@ the card in its manifest and registers a component for it.
 32. Switch dashboards with `core.dashboards.enabled`, on by default. Off,
     the build takes the tag `nodashboards` and leaves the dashboard code out,
     and a binary that has the code registers no route for them. `GET
-    /api/v1/ui` says `dashboards: false`, and the page then opens on the
+/api/v1/ui` says `dashboards: false`, and the page then opens on the
     printers and offers no dashboard. The table, the kind, the event and the
     error codes stay in every build, because they are schema and vocabulary.
     The printer's configuration switches dashboards off: it serves one
@@ -142,36 +144,36 @@ the card in its manifest and registers a component for it.
 
 ## enforcement
 
-| rule | gate | state |
-|---|---|---|
-| 1 | `TestSchemaParity` and `TestEveryMigrationIsPinned`, under `make test-engines` | planned |
-| 3, 5, 6, 9, 10, 11 | `internal/app/dashboards` tests on both engines | planned |
-| 7 | `make resource-kinds-check`, `make authz-vocabulary-check` | planned |
-| 15, 16, 18 | `make slots-check`, `go test ./sdk/manifest/` | planned |
-| 19, 22, 23 | the dashboard screen's browser tests | planned |
-| 24 | the route chunks named in `scripts/route-js.baseline` | planned |
-| 26 | the telemetry hub's tests in the library | planned |
-| 31 | `make event-types-check` | planned |
-| 32 | `make binary-check` on the printer row, and the build tests of `internal/app/config/build` | planned |
+| rule               | gate                                                                                       | state   |
+| ------------------ | ------------------------------------------------------------------------------------------ | ------- |
+| 1                  | `TestSchemaParity` and `TestEveryMigrationIsPinned`, under `make test-engines`             | planned |
+| 3, 5, 6, 9, 10, 11 | `internal/app/dashboards` tests on both engines                                            | planned |
+| 7                  | `make resource-kinds-check`, `make authz-vocabulary-check`                                 | planned |
+| 15, 16, 18         | `make slots-check`, `go test ./sdk/manifest/`                                              | planned |
+| 19, 22, 23         | the dashboard screen's browser tests                                                       | planned |
+| 24                 | the route chunks named in `scripts/route-js.baseline`                                      | planned |
+| 26                 | the telemetry hub's tests in the library                                                   | planned |
+| 31                 | `make event-types-check`                                                                   | planned |
+| 32                 | `make binary-check` on the printer row, and the build tests of `internal/app/config/build` | planned |
 
 ## rejected
 
-| option | why not |
-|---|---|
-| dashboards as a module | a module process costs about 4.4 MB on the printer, and a module cannot read another module's cards |
-| a grant on each dashboard | a new object type, actions and a projection, for what three visibility levels give |
-| views as tabs inside a dashboard | one grid answers a farm's screen. Tabs can follow as a list of grids |
-| an editor component on every card | most cards need a field or two, and a schema keeps every form alike |
-| the server checks a card's fields | a new card type would need a server change |
-| a public link with a token | a new way to sign in. The owner kept it for later |
-| a grid or chart library | earlier research measured 112 kB gzip on every page for a chart |
+| option                            | why not                                                                                             |
+| --------------------------------- | --------------------------------------------------------------------------------------------------- |
+| dashboards as a module            | a module process costs about 4.4 MB on the printer, and a module cannot read another module's cards |
+| a grant on each dashboard         | a new object type, actions and a projection, for what three visibility levels give                  |
+| views as tabs inside a dashboard  | one grid answers a farm's screen. Tabs can follow as a list of grids                                |
+| an editor component on every card | most cards need a field or two, and a schema keeps every form alike                                 |
+| the server checks a card's fields | a new card type would need a server change                                                          |
+| a public link with a token        | a new way to sign in. The owner kept it for later                                                   |
+| a grid or chart library           | earlier research measured 112 kB gzip on every page for a chart                                     |
 
 ## open items
 
-| item | what unblocks it |
-|---|---|
-| per-dashboard grants | an answer to the open question, and then a rule here |
-| a public read-only link for a wall screen | an answer to the open question, and then a rule here |
-| the summary and clock figures scale to the card, a sixth font size where the craft lane allows five | figures that hold to the type scale on a wall screen |
-| an empty card's heading has no stop and its note has one, which the craft lane counts as mixed punctuation | one way to punctuate an empty card |
-| conditional cards, shown to some people or at some widths | a rule here and a schema field |
+| item                                                                                                       | what unblocks it                                     |
+| ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| per-dashboard grants                                                                                       | an answer to the open question, and then a rule here |
+| a public read-only link for a wall screen                                                                  | an answer to the open question, and then a rule here |
+| the summary and clock figures scale to the card, a sixth font size where the craft lane allows five        | figures that hold to the type scale on a wall screen |
+| an empty card's heading has no stop and its note has one, which the craft lane counts as mixed punctuation | one way to punctuate an empty card                   |
+| conditional cards, shown to some people or at some widths                                                  | a rule here and a schema field                       |
