@@ -178,29 +178,6 @@
 {#snippet readingSection()}
   <div class="flex flex-col gap-section-gap py-0">
     <div class="grid grid-cols-1 gap-section-block @md/pane:grid-cols-2">
-      {#if onlanguage}
-        <div class="flex flex-col gap-2">
-          <h3 class="text-body font-medium">
-            {t('settingsAppearance.language.label')}
-          </h3>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            class="flex-wrap"
-            value={locale.current}
-            onValueChange={(next: string) => {
-              if (next) onlanguage(next);
-            }}
-            aria-label={t('settingsAppearance.language.label')}
-          >
-            {#each locale.available as tag (tag)}
-              <ToggleGroupItem value={tag} lang={tag}>
-                {languageName(tag)}
-              </ToggleGroupItem>
-            {/each}
-          </ToggleGroup>
-        </div>
-      {/if}
       <div class="flex flex-col gap-2">
         <h3 class="text-body font-medium">
           {t('settingsAppearance.textSize.label')}
