@@ -616,6 +616,12 @@ func (r *recordingFiles) Move(_ context.Context, p storageapi.MoveParams) (stora
 	return storageapi.Written{}, nil
 }
 
+func (r *recordingFiles) Delete(_ context.Context, p storageapi.DeleteParams) (struct{}, error) {
+	r.saw = append(r.saw, p.Principal)
+
+	return struct{}{}, nil
+}
+
 func (r *recordingFiles) List(_ context.Context, p storageapi.ListParams) (storageapi.Listing, error) {
 	r.saw = append(r.saw, p.Principal)
 
@@ -671,6 +677,30 @@ func TestAWriteInAPersonsNameNeedsTheirOpenRequest(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Equal(t, []string{"user:alice", ""}, inner.saw)
+}
+
+// A delete in a person's name is vouched for as a write is: it passes while
+// that person's request is open and is refused once it has ended, before the
+// storage is reached.
+func TestADeleteInAPersonsNameNeedsTheirOpenRequest(t *testing.T) {
+	t.Parallel()
+
+	instance := sinkRef(t, "cleaner")
+	params := storageapi.DeleteParams{Principal: "user:alice", Storage: "shelf", Paths: []string{"a.jpg"}}
+
+	h := &Host{}
+	inner := &recordingFiles{}
+	files := h.vouchStorage(instance, inner)
+
+	leave := h.flights.board(instance, "user:alice", nil)
+	_, err := files.Delete(t.Context(), params)
+	require.NoError(t, err)
+	leave()
+
+	_, err = files.Delete(t.Context(), params)
+	require.ErrorIs(t, err, storageapi.ErrDenied)
+
+	require.Equal(t, []string{"user:alice"}, inner.saw)
 }
 
 // recordingFrames is a camera door that records who each frame was for.

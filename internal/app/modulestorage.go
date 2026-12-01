@@ -167,6 +167,68 @@ func (m moduleStorage) Move(
 	return storageapi.Written{Path: saved.Path, Size: saved.Size, SHA256: saved.SHA256}, nil
 }
 
+// Delete removes files through the storage plane, which takes write_storage
+// and refuses a path that leaves the storage or names its root. Every path is
+// looked at first, and only a path the storage answers as a file reaches the
+// delete. A folder or a link refuses the batch, and a missing file counts as
+// removed without being sent, so the plane's delete never removes a tree.
+//
+// shortcut: one stat per path before the batch, and a folder made between the
+// stat and the delete is removed with what it holds. A provider delete that
+// refuses a folder closes both; add one if a module deletes many thousands of
+// files a minute.
+func (m moduleStorage) Delete(
+	ctx context.Context, params storageapi.DeleteParams,
+) (struct{}, error) {
+	who, err := m.asFor(params.Principal, authz.ActionWriteStorage)
+	if err != nil {
+		return struct{}{}, err
+	}
+
+	// The file check is a read. Without read_storage in the ceiling it would
+	// tell the module which of its paths are folders.
+	if _, err = m.asFor(params.Principal, authz.ActionReadStorage); err != nil {
+		return struct{}{}, err
+	}
+
+	files := make([]string, 0, len(params.Paths))
+
+	for _, path := range params.Paths {
+		entry, statErr := m.stores.Stat(withoutAnalysisWait(ctx), who, params.Storage, path)
+
+		switch {
+		case statErr == nil && !entry.Folder && !entry.Irregular:
+			files = append(files, path)
+		case statErr == nil:
+			// The path is the module's own input, so naming it tells it nothing new.
+			return struct{}{}, fmt.Errorf("%w: %q is not a file, and a delete removes files only",
+				storageapi.ErrInvalidPath, path)
+		case errors.Is(statErr, fault.StorageFileNotFound.New("")):
+			continue
+		default:
+			return struct{}{}, m.refusal(ctx, statErr)
+		}
+	}
+
+	if len(files) == 0 {
+		return struct{}{}, nil
+	}
+
+	err = m.stores.DeleteMany(ctx, who, params.Storage, files)
+	if errors.Is(err, storageapi.ErrDeletePartial) {
+		m.logs().refused(ctx, "a module's delete left files in place", m.standing.principal,
+			fmt.Errorf("storage %q, %d files, for %q: %w", params.Storage, len(files), params.Principal, err))
+
+		return struct{}{}, storageapi.ErrDeletePartial
+	}
+
+	if err != nil {
+		return struct{}{}, m.refusal(ctx, err)
+	}
+
+	return struct{}{}, nil
+}
+
 // Stat describes one file without reading it.
 func (m moduleStorage) Stat(
 	ctx context.Context, params storageapi.StatParams,

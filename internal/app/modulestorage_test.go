@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -663,4 +664,117 @@ func TestAMoveTakesOnlyAFileOfThePrintFolder(t *testing.T) {
 	_, err = files.Move(t.Context(),
 		storageapi.MoveParams{Source: "copy.gcode", Storage: "bench", Path: "copy.gcode"})
 	require.ErrorIs(t, err, storageapi.ErrDenied)
+}
+
+// A module deletes only what it was granted: write_storage has to be inside
+// both the instance's ceiling and the graph, as it does for a write.
+func TestAModuleDeletesOnlyWhatItWasGranted(t *testing.T) {
+	t.Parallel()
+
+	params := storageapi.DeleteParams{Storage: "bench", Paths: []string{"part.gcode"}}
+
+	// Outside the ceiling: the graph grant does not help.
+	files, graph := storageForModule(t, authz.ActionReadStorage)
+	require.NoError(t, graph.Write(t.Context(),
+		tuple(t, authz.TypeResourceKind, "storage", authz.RelOperator, readingModule)))
+
+	_, err := files.Delete(t.Context(), params)
+	require.ErrorIs(t, err, storageapi.ErrDenied)
+
+	// write_storage without read_storage: refused, because telling a file from
+	// a folder is a read.
+	files, graph = storageForModule(t, authz.ActionWriteStorage)
+	require.NoError(t, graph.Write(t.Context(),
+		tuple(t, authz.TypeResourceKind, "storage", authz.RelOperator, readingModule)))
+
+	_, err = files.Delete(t.Context(), params)
+	require.ErrorIs(t, err, storageapi.ErrDenied)
+
+	// Inside the ceiling and with no grant: refused, and the file stays.
+	files, graph = storageForModule(t, authz.ActionWriteStorage, authz.ActionReadStorage)
+
+	_, err = files.Delete(t.Context(), params)
+	require.ErrorIs(t, err, storageapi.ErrDenied)
+
+	// Inside both: removed.
+	require.NoError(t, graph.Write(t.Context(),
+		tuple(t, authz.TypeResourceKind, "storage", authz.RelOperator, readingModule)))
+
+	_, err = files.Delete(t.Context(), params)
+	require.NoError(t, err)
+
+	_, err = files.Stat(t.Context(), storageapi.StatParams{Storage: "bench", Path: "part.gcode"})
+	require.ErrorIs(t, err, storageapi.ErrNoFile)
+}
+
+// A batch that names a folder removes nothing, so a module cannot take a
+// tree with one wrong path. A path that names no entry counts as removed, so
+// two modules cleaning one folder do not fail each other.
+func TestADeleteRemovesFilesOnly(t *testing.T) {
+	t.Parallel()
+
+	files, graph := storageForModule(t, authz.ActionWriteStorage, authz.ActionReadStorage)
+	require.NoError(t, graph.Write(t.Context(),
+		tuple(t, authz.TypeResourceKind, "storage", authz.RelOperator, readingModule)))
+
+	_, err := files.Delete(t.Context(),
+		storageapi.DeleteParams{Storage: "bench", Paths: []string{"part.gcode", "models"}})
+	require.ErrorIs(t, err, storageapi.ErrInvalidPath)
+	require.ErrorContains(t, err, `"models"`, "the refusal does not name the folder")
+
+	_, err = files.Stat(t.Context(), storageapi.StatParams{Storage: "bench", Path: "part.gcode"})
+	require.NoError(t, err, "a refused batch removed a file")
+
+	_, err = files.Delete(t.Context(),
+		storageapi.DeleteParams{Storage: "bench", Paths: []string{"part.gcode", "gone.jpg"}})
+	require.NoError(t, err)
+}
+
+// A module cannot delete outside the storage it names, and the refusal reads
+// as an absent file.
+func TestAModuleCannotDeleteOutsideTheStorage(t *testing.T) {
+	t.Parallel()
+
+	parent := t.TempDir()
+	root := filepath.Join(parent, "bench")
+	outside := filepath.Join(parent, "outside.jpg")
+	require.NoError(t, os.Mkdir(root, 0o700))
+	require.NoError(t, os.WriteFile(outside, gcodeSample, 0o600))
+
+	files, graph := storageOver(t, root, authz.ActionWriteStorage, authz.ActionReadStorage)
+	require.NoError(t, graph.Write(t.Context(),
+		tuple(t, authz.TypeResourceKind, "storage", authz.RelOperator, readingModule)))
+
+	_, err := files.Delete(t.Context(),
+		storageapi.DeleteParams{Storage: "bench", Paths: []string{"../outside.jpg"}})
+	require.ErrorIs(t, err, storageapi.ErrNoFile)
+	require.FileExists(t, outside)
+}
+
+// A file the storage cannot remove leaves the batch partly done: the module
+// reads ErrDeletePartial, and the files that could go are gone.
+func TestADeleteThatLeavesAFileAnswersPartial(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("a read-only mode does not stop this process here")
+	}
+
+	root := t.TempDir()
+	locked := filepath.Join(root, "locked")
+	require.NoError(t, os.WriteFile(filepath.Join(root, "loose.jpg"), gcodeSample, 0o600))
+	require.NoError(t, os.Mkdir(locked, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(locked, "kept.jpg"), gcodeSample, 0o600))
+	require.NoError(t, os.Chmod(locked, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+
+	files, graph := storageOver(t, root, authz.ActionWriteStorage, authz.ActionReadStorage)
+	require.NoError(t, graph.Write(t.Context(),
+		tuple(t, authz.TypeResourceKind, "storage", authz.RelOperator, readingModule)))
+
+	_, err := files.Delete(t.Context(),
+		storageapi.DeleteParams{Storage: "bench", Paths: []string{"loose.jpg", "locked/kept.jpg"}})
+	require.ErrorIs(t, err, storageapi.ErrDeletePartial)
+	require.NoFileExists(t, filepath.Join(root, "loose.jpg"))
+	require.FileExists(t, filepath.Join(locked, "kept.jpg"))
 }
