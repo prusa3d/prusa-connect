@@ -1,4 +1,4 @@
-// Keeps the screen on while a wall view is up, where the browser offers a
+// Keeps the screen on while a board is up, where the browser offers a
 // wake lock. The browser lets the lock go when the tab hides, and the system
 // may let it go at any moment, for example on low battery. So the lock is
 // asked for again whenever the page is visible and holds none. A browser that
@@ -42,7 +42,7 @@ export const keepScreenAwake = (
     asking = true;
     try {
       const taken = await wakeLock.request('screen');
-      // The request answers later. A wall view gone by then lets the lock go
+      // The request answers later. A board gone by then lets the lock go
       // at once, or the screen would stay on after it closed.
       if (isStopped()) {
         void taken.release().catch(() => undefined);

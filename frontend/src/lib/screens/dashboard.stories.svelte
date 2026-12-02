@@ -1,7 +1,7 @@
 <!--
   The dashboards over the story core, which keeps one: "Print farm", four core
   cards. States it branches on: the home dashboard at `/dashboards`, one by its
-  id, the wall view, the editor opened on a new dashboard, no dashboard yet,
+  id, the board, the editor opened on a new dashboard, no dashboard yet,
   the list loading, failing and refused, an id that is not one, and a server
   that leaves dashboards out. Skipped: the page that says the dashboard code
   did not load, which needs a `load` the app never hands the screen.
@@ -36,7 +36,7 @@
   <AppAt path="/dashboards/1" />
 </Story>
 
-<Story name="Wall view">
+<Story name="Board">
   <AppAt path="/dashboards/1?kiosk=1" />
 </Story>
 

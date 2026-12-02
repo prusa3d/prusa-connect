@@ -82,7 +82,7 @@
           replace: options?.replace === true,
         });
       },
-      // The wall view keeps the address it was opened from, the home page
+      // The board keeps the address it was opened from, the home page
       // among them, so leaving it lands where the person was.
       kiosk: (on) => {
         ctx.go(on ? `${ctx.path}?kiosk=1` : ctx.path, { replace: true });
