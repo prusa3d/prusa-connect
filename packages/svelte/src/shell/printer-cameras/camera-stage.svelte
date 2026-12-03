@@ -23,7 +23,7 @@
   import CameraPicture from './camera-picture.svelte';
   import { provideCameraTools } from './camera-tools.svelte';
   import CameraDetails from './camera-details.svelte';
-  import type { CameraPictures, CameraWatch } from './types';
+  import type { CameraPictures, CameraSocket, CameraWatch } from './types';
   import fullscreenIcon from './assets/slicer-fullscreen.svg';
   import settingsIcon from './assets/slicer-cog.svg';
 
@@ -36,6 +36,7 @@
     pictures,
     alt,
     watch,
+    socket,
     view,
     overlay,
     pushUrl,
@@ -54,6 +55,8 @@
     pictures: CameraPictures;
     alt: string;
     watch?: CameraWatch | undefined;
+    /** Where the H.264 live view goes when WebRTC does not connect. */
+    socket?: CameraSocket | undefined;
     view?: Snippet<[Camera]> | undefined;
     /** The controls of the camera's module, drawn over the picture. */
     overlay?: Snippet<[Camera]> | undefined;
@@ -224,6 +227,7 @@
     {pictures}
     {alt}
     {watch}
+    {socket}
     {view}
     bind:playing
     edgeControls
