@@ -229,7 +229,7 @@
             }
           },
           "409": {
-            "description": "The printer is not ready to print, or refused the file.",
+            "description": "The printer is not ready to print, is busy fetching another file, or refused the file.",
             "content": {
               "application/json": {
                 "schema": {
@@ -366,7 +366,7 @@
             }
           },
           "409": {
-            "description": "The printer is not ready to print, or refused the file.",
+            "description": "The printer is not ready to print, is busy fetching another file, or refused the file.",
             "content": {
               "application/json": {
                 "schema": {
