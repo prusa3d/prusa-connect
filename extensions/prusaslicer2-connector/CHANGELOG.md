@@ -3,6 +3,12 @@
 What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host.
 
+## 0.1.3 - 2026-12-04
+
+### Fixed
+
+- A second upload to a printer that is still fetching a file now tells PrusaSlicer the printer is busy, instead of a generic server error. A printer fetches one file at a time, so wait for the first upload to finish.
+
 ## 0.1.2 - 2026-11-25
 
 ### Added
