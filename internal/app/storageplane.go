@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/prusa3d/prusa-connect/internal/app/resourcehost"
 	"github.com/prusa3d/prusa-connect/internal/authz"
 	"github.com/prusa3d/prusa-connect/internal/kernel/ref"
 	"github.com/prusa3d/prusa-connect/internal/transport/http/httpapi"
@@ -17,6 +18,19 @@ import (
 )
 
 var _ httpapi.Storages = storagePlane{}
+
+// newStoragePlane is the one way into what a storage holds, with the handles
+// a module that reads a file type for the core reads that one file through.
+func newStoragePlane(
+	graph *authz.Store, host *resourcehost.Host, previews *previewCache, incoming *incomingCopies, analysisBytes int,
+) (storagePlane, *fileHandles) {
+	handles := newFileHandles()
+
+	return storagePlane{
+		graph: graph, stores: stores{host: host}, previews: previews, incoming: incoming,
+		analysis: newFileAnalysis(host, handles, analysisBytes),
+	}, handles
+}
 
 // storagePlane is the server's own storage as a transport sees it: the
 // authorization decision, then the supervised call.
