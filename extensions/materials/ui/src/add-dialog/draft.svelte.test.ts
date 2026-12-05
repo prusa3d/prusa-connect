@@ -16,6 +16,7 @@ const detail: Detail = {
   assigned_spools: 0,
   remaining_g: 0,
   free_g: 0,
+  photo: false,
   packages: [
     {
       uuid: 'p1',

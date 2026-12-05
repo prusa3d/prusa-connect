@@ -41,6 +41,7 @@ It connects outside Prusa Connect to:
 
 - the host in the setting catalogue_url port 443 from the process: Downloads the OpenPrintTag material database the materials and spools are read from. Sends: Only the request for the archive.
 - codeload.github.com port 443 from the process: GitHub serves the default catalogue archive from there after a redirect. Sends: Only the request for the archive.
+- files.openprinttag.org port 443 from the process: Fetches the catalogue's photo of a material the first time a page shows it, and keeps it in the data directory after. Sends: Only the request for the photo.
 
 ## What it adds {#what-it-adds}
 
@@ -100,6 +101,7 @@ Every path is under `/api/v1/modules/com.github.aux.prusa3d.materials`. The exte
 | `PATCH /locations/{id}` | Rename a location. |
 | `GET /materials` | One page of materials. |
 | `GET /materials/{uuid}` | One material. |
+| `GET /materials/{uuid}/photo` | A material's photo. |
 | `GET /materials/{uuid}/spools` | The spools of a material. |
 | `GET /printers` | The printers. |
 | `GET /printers/tools` | Every printer tool. |

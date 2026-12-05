@@ -713,6 +713,47 @@ describe('the material page', () => {
       .toBeVisible();
   });
 
+  it('draws the material when it has no photo', async () => {
+    const stub = started('a', standard());
+    await draw(stub);
+
+    await expect
+      .element(page.getByRole('heading', { name: 'Galaxy Black' }))
+      .toBeVisible();
+    const art = document.querySelector<HTMLElement>(
+      '[data-slot="material-art"]',
+    );
+    expect(art?.getAttribute('aria-label')).toBe('Filament');
+    expect(art?.style.getPropertyValue('--material-colour')).toBe('#3d3e3dff');
+    expect(document.querySelector('[data-part="material-photo"]')).toBeNull();
+  });
+
+  it('draws the material in place of a photo that fails to load', async () => {
+    const stub = started(
+      'a',
+      standard({
+        [`${M}/materials/a`]: [
+          { status: 200, body: { ...catalogue, photo: true } },
+        ],
+      }),
+    );
+    // The test serves no photo, so the browser fails it on its own: the page
+    // shows the photo, then draws the material in its place.
+    let shown = false;
+    const watch = new MutationObserver(() => {
+      shown ||= document.querySelector('[data-part="material-photo"]') !== null;
+    });
+    watch.observe(document.body, { childList: true, subtree: true });
+    await draw(stub);
+
+    await expect
+      .poll(() => document.querySelector('[data-slot="material-art"]'))
+      .not.toBeNull();
+    watch.disconnect();
+    expect(shown).toBe(true);
+    expect(document.querySelector('[data-part="material-photo"]')).toBeNull();
+  });
+
   it('shows more spools a page at a time', async () => {
     const stub = started(
       'a',

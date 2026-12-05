@@ -373,6 +373,7 @@
         color_rgba: fields.color_rgba ?? '',
         is_custom: true,
         is_favourite: false,
+        photo: false,
         spools: 0,
         assigned_spools: 0,
         remaining_g: 0,

@@ -80,6 +80,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -98,6 +99,8 @@ import (
 
 	"github.com/prusa3d/materials/internal/importer"
 	"github.com/prusa3d/materials/internal/notify"
+	"github.com/prusa3d/materials/internal/opt"
+	"github.com/prusa3d/materials/internal/photos"
 	"github.com/prusa3d/materials/internal/printers"
 	"github.com/prusa3d/materials/internal/routes"
 	"github.com/prusa3d/materials/internal/settings"
@@ -259,6 +262,15 @@ func methods(live *settings.Live, opened *database, conn *wirerpc.Conn) wirerpc.
 				// service.staged_routes.
 				_, uploads := grants.StagedMiB(http.MethodPost, "/catalogue/upload")
 
+				// The photos sit beside the catalogue download, in a folder
+				// of their own that importer.Sweep does not empty.
+				pictures, err := photos.New(filepath.Join(grants.Data, "photos"), opt.PhotoHost, nil)
+				if err != nil {
+					_ = db.Close() // the configure fails and the next one opens it again
+
+					return wirerpc.Configured{}, err
+				}
+
 				store := stock.New(db, grants.Database.Engine)
 				imports := importer.New(store, time.Now)
 				log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -282,6 +294,7 @@ func methods(live *settings.Live, opened *database, conn *wirerpc.Conn) wirerpc.
 						follower,
 						deviceapi.NewClient(conn),
 						accessapi.NewClient(conn),
+						pictures,
 					),
 					func(ctx context.Context) { _ = follower.Run(ctx) },
 					notifier.Run,

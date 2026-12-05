@@ -41,6 +41,7 @@ require:
 needs:
   database: true
   # The catalogue ZIP, up to 64 MiB, is downloaded here and removed once read.
+  # The photos of materials a page showed are kept in photos/ here.
   data: true
 
 # Where the fragment describing the routes is, inside this repository.
@@ -66,6 +67,9 @@ egress:
   - host: codeload.github.com
     why: GitHub serves the default catalogue archive from there after a redirect.
     sends: Only the request for the archive.
+  - host: files.openprinttag.org
+    why: Fetches the catalogue's photo of a material the first time a page shows it, and keeps it in the data directory after.
+    sends: Only the request for the photo.
 
 platforms:
   - linux_amd64

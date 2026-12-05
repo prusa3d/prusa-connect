@@ -264,6 +264,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/modules/com.github.aux.prusa3d.materials/materials/{uuid}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A material's photo
+         * @description The catalogue's first photo of a material on files.openprinttag.org, a PNG, JPEG, WebP or GIF of at most 960 KiB. The module fetches it once and serves it from its data directory after, so a browser never reaches the catalogue's host. A material with no such photo is not found. The host takes view_resource on the module's instance before this is called.
+         */
+        get: operations["get-material-photo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/modules/com.github.aux.prusa3d.materials/materials/{uuid}/spools": {
         parameters: {
             query?: never;
@@ -510,7 +530,7 @@ export interface components {
              * @description The module's own code. It is outside the core's registry, so it starts with the module's short name.
              * @enum {string}
              */
-            code: "materials/ACCESS_UNKNOWN" | "materials/BUSY" | "materials/CATALOGUE_MANAGED" | "materials/IMPORT_RUNNING" | "materials/INVALID_QUERY" | "materials/LOCATIONS_FULL" | "materials/LOCATION_INVALID" | "materials/LOCATION_TAKEN" | "materials/MATERIAL_INVALID" | "materials/MATERIAL_IN_USE" | "materials/MERGE_REFUSED" | "materials/NOT_FOUND" | "materials/NOT_OPERATOR" | "materials/NOT_REPORTED" | "materials/NO_PRINCIPAL" | "materials/SHELF_FULL" | "materials/SPOOL_ARCHIVED" | "materials/SPOOL_ASSIGNED" | "materials/SPOOL_INVALID" | "materials/SPOOL_ON_ANOTHER_TOOL" | "materials/STORE_FAILED" | "materials/TOOL_REFUSED" | "materials/UPLOAD_NOT_APPROVED";
+            code: "materials/ACCESS_UNKNOWN" | "materials/BUSY" | "materials/CATALOGUE_MANAGED" | "materials/IMPORT_RUNNING" | "materials/INVALID_QUERY" | "materials/LOCATIONS_FULL" | "materials/LOCATION_INVALID" | "materials/LOCATION_TAKEN" | "materials/MATERIAL_INVALID" | "materials/MATERIAL_IN_USE" | "materials/MERGE_REFUSED" | "materials/NOT_FOUND" | "materials/NOT_OPERATOR" | "materials/NOT_REPORTED" | "materials/NO_PRINCIPAL" | "materials/PHOTO_UNAVAILABLE" | "materials/SHELF_FULL" | "materials/SPOOL_ARCHIVED" | "materials/SPOOL_ASSIGNED" | "materials/SPOOL_INVALID" | "materials/SPOOL_ON_ANOTHER_TOOL" | "materials/STORE_FAILED" | "materials/TOOL_REFUSED" | "materials/UPLOAD_NOT_APPROVED";
             /** @description What went wrong, in one English phrase that never varies. */
             title: string;
             /** @description What went wrong this time. */
@@ -632,6 +652,10 @@ export interface components {
             free_g: number;
             /** @description The filament those spools held when full, their full weight less the empty spool, in grams. Left out when one of them has no full weight recorded. */
             capacity_g?: number;
+            /** @description Whether GET /materials/{uuid}/photo answers a picture of the material. Only a catalogue material with a photo on files.openprinttag.org has one. */
+            photo: boolean;
+            /** @description The material's page at its maker, an https address. Left out when the catalogue names none. */
+            url?: string;
         };
         /** @description One page of the list. */
         Page: {
@@ -692,6 +716,25 @@ export interface components {
             drying_time_min?: number;
             /** @description The catalogue's own tags, such as abrasive or contains_carbon_fiber, in its order. Absent when it gives none. */
             tags?: string[];
+            /** @description The smallest nozzle that prints it, mm. */
+            min_nozzle_diameter?: number;
+            /** @description Hardness, Shore A. */
+            hardness_shore_a?: number;
+            /** @description The colour as a RAL code, such as RAL 9003. Absent when the catalogue gives none. */
+            ral_code?: string;
+            /** @description Its other colours, each as #rrggbbaa, at most five. Absent when it has none. */
+            secondary_colors?: string[];
+            /** @description The catalogue's certification labels, such as ul_2904. Absent when it gives none. */
+            certifications?: string[];
+            /** @description The material's page at its maker, an https address. Left out when the catalogue names none. */
+            url?: string;
+            /** @description The catalogue's photos of the material, in its order, each an https address on whatever host the catalogue names. GET /materials/{uuid}/photo serves the first on files.openprinttag.org. Absent when it gives none. */
+            photos?: {
+                /** @description The https address of the photo. */
+                url: string;
+                /** @description What it shows: unspecified, package or print. */
+                type: string;
+            }[];
         };
         /** @description A catalogue package of a material, with its container. */
         Package: {
@@ -873,6 +916,10 @@ export interface components {
             archive_reason_note?: string;
             /** @description The printer tool the spool is on, null for none. A spool on a tool cannot be archived or deleted until it is unassigned. */
             tool: components["schemas"]["ToolRef"] | null;
+            /** @description Whether GET /materials/{material_uuid}/photo answers a picture of the spool's material. */
+            photo: boolean;
+            /** @description The page of the spool's catalogue material at its maker. Left out when there is none. */
+            url?: string;
         };
         /** @description One spool as the person typed it, and how many of it to add. */
         SpoolsDraft: {
@@ -1592,6 +1639,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Detail"];
+                };
+            };
+            default: components["responses"]["Refused"];
+        };
+    };
+    "get-material-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The material's uuid. */
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The photo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                    "image/gif": string;
                 };
             };
             default: components["responses"]["Refused"];

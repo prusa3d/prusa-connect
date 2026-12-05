@@ -12,6 +12,7 @@
 package routes
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"github.com/prusa3d/prusa-connect/sdk/routesapi"
 
 	"github.com/prusa3d/materials/internal/importer"
+	"github.com/prusa3d/materials/internal/photos"
 	"github.com/prusa3d/materials/internal/settings"
 	"github.com/prusa3d/materials/internal/stock"
 )
@@ -53,21 +55,28 @@ type server struct {
 	fleet    Fleet
 	seen     Seen
 	operates *operators
+	photos   Photos
+}
+
+// Photos fetches a catalogue photo once and keeps it, so a page reads it from
+// this server.
+type Photos interface {
+	Get(ctx context.Context, rawURL string) (photos.Photo, error)
 }
 
 // New is the whole HTTP surface of this module. Every path is relative to the
 // mount the host assigned, so /materials here is
 // /api/v1/modules/<namespace>/materials to a caller. sources is where a
 // catalogue may come from. fleet is the printers as the follower read them,
-// seen lists the printers a person may observe, and access is whom the routes
-// ask whether a person may operate one.
+// seen lists the printers a person may observe, access is whom the routes ask
+// whether a person may operate one, and pictures keeps the catalogue's photos.
 func New(
 	store *stock.Store, imp *importer.Importer, sources Sources, live *settings.Live, fleet Fleet, seen Seen,
-	access Access,
+	access Access, pictures Photos,
 ) http.Handler {
 	s := &server{
 		store: store, imp: imp, sources: sources, live: live, fleet: fleet, seen: seen,
-		operates: &operators{access: access, kept: map[operator]kept{}},
+		operates: &operators{access: access, kept: map[operator]kept{}}, photos: pictures,
 	}
 	mux := http.NewServeMux()
 
@@ -79,6 +88,7 @@ func New(
 	mux.HandleFunc("GET /materials", acting(s.list))
 	mux.HandleFunc("GET /materials/{uuid}", acting(s.material))
 	mux.HandleFunc("GET /materials/{uuid}/spools", acting(s.spools))
+	mux.HandleFunc("GET /materials/{uuid}/photo", acting(s.photo))
 	mux.HandleFunc("POST /custom-materials", acting(s.createCustom))
 	mux.HandleFunc("PATCH /custom-materials/{uuid}", acting(s.updateCustom))
 	mux.HandleFunc("DELETE /custom-materials/{uuid}", acting(s.deleteCustom))
@@ -390,6 +400,35 @@ func (s *server) material(w http.ResponseWriter, r *http.Request, by string) {
 	}
 
 	answer(w, http.StatusOK, detail)
+}
+
+// photo answers the catalogue's first photo of a material, fetched from the
+// catalogue's host once and served from the module's data directory after.
+func (s *server) photo(w http.ResponseWriter, r *http.Request, _ string) {
+	address, err := s.store.PhotoURL(r.Context(), r.PathValue("uuid"))
+	if err != nil {
+		refused(w, r, err, InvalidQuery)
+
+		return
+	}
+
+	picture, err := s.photos.Get(r.Context(), address)
+	if err != nil {
+		// The host's answer and the address stay in the log.
+		fmt.Fprintf(os.Stderr, "materials: %s %s: %v\n", r.Method, r.URL.Path, err)
+		refuse(w, PhotoUnavailable, PhotoUnavailable.Title+": try again later.", nil)
+
+		return
+	}
+
+	w.Header().Set("Content-Type", picture.ContentType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(picture.Body)))
+	// A new catalogue may give the material another photo, so a browser
+	// keeps it a day and no longer.
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(picture.Body) // the client went away; nothing is left to tell it
 }
 
 // spools answers one page of a material's spools; it reads offset and limit

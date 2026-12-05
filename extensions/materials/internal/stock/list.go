@@ -3,6 +3,7 @@ package stock
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -56,6 +57,11 @@ type Row struct {
 	// recorded: counting that spool's remaining weight instead would draw it
 	// as untouched.
 	CapacityG *float64 `json:"capacity_g,omitempty"`
+	// Photo is true when GET /materials/{uuid}/photo answers a picture of the
+	// material. Only a catalogue material has one.
+	Photo bool `json:"photo"`
+	// URL is the material's page at its maker, "" when the catalogue names none.
+	URL string `json:"url,omitempty"`
 }
 
 // Page is one page of rows, the size of the whole filtered list, and the
@@ -100,19 +106,21 @@ type PackageView struct {
 // them.
 const listFrom = ` FROM (
 	SELECT c.uuid, c.name, c.brand_name, c.brand_slug, c.class, c.type, c.abbreviation, c.color_rgba, c.color_family, c.src, c.created_at,
+		c.photo, c.url,
 		f.starred_at, f.material_uuid IS NOT NULL AS fav,
 		CASE WHEN f.material_uuid IS NOT NULL THEN 1 WHEN h.free_g > 0 THEN 2
 			WHEN c.src = 'custom' THEN 3 ELSE 4 END AS seg,
 		COALESCE(h.free_g, 0) AS free_g, COALESCE(h.n, 0) AS spools, COALESCE(h.on_tools, 0) AS on_tools, COALESCE(h.g, 0) AS grams, h.cap AS capacity
 	FROM (
 		SELECT m.uuid, m.name, COALESCE(b.name, '') AS brand_name, m.brand_slug, m.class, m.type, m.abbreviation,
-			m.color_rgba, m.color_family, 'catalogue' AS src, NULL AS created_at
+			m.color_rgba, m.color_family, 'catalogue' AS src, NULL AS created_at, m.photo_url <> '' AS photo, m.url
 		FROM materials m LEFT JOIN brands b ON b.slug = m.brand_slug
 		UNION ALL
-		SELECT uuid, name, brand_name, '', class, type, abbreviation, color_rgba, color_family, 'custom', created_at
+		SELECT uuid, name, brand_name, '', class, type, abbreviation, color_rgba, color_family, 'custom', created_at, 0 = 1, ''
 		FROM custom_materials WHERE owner = $1
 		UNION ALL
-		SELECT s.material_uuid, s.material_name, s.brand_name, '', s.class, s.type, '', s.color_rgba, s.color_family, 'copy', NULL
+		SELECT s.material_uuid, s.material_name, s.brand_name, '', s.class, s.type, '', s.color_rgba, s.color_family, 'copy', NULL,
+			0 = 1, ''
 		FROM spools s
 		WHERE s.id IN (SELECT MAX(id) FROM spools WHERE deleted_at IS NULL GROUP BY material_uuid)
 			AND NOT EXISTS (SELECT 1 FROM materials WHERE uuid = s.material_uuid)
@@ -278,7 +286,8 @@ func (s *Store) lower(t string) string {
 func (s *Store) rows(ctx context.Context, from, tail string, args ...any) ([]Row, int, error) {
 	//nolint:gosec // from and tail are built by this package, and the search words are arguments.
 	rows, err := s.db.QueryContext(ctx, `SELECT r.uuid, r.name, r.brand_name, r.class, r.type, r.color_rgba, r.fav,
-		r.src = 'custom', r.spools, r.on_tools, r.grams, r.free_g, r.capacity, COUNT(*) OVER ()`+from+` `+tail, args...)
+		r.src = 'custom', r.spools, r.on_tools, r.grams, r.free_g, r.capacity, r.photo, r.url, COUNT(*) OVER ()`+from+` `+tail,
+		args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list materials: %w", err)
 	}
@@ -304,6 +313,8 @@ func (s *Store) rows(ctx context.Context, from, tail string, args ...any) ([]Row
 			&r.RemainingG,
 			&r.FreeG,
 			&r.CapacityG,
+			&r.Photo,
+			&r.URL,
 			&total,
 		); err != nil {
 			return nil, 0, fmt.Errorf("read material: %w", err)
@@ -381,20 +392,23 @@ func (s *Store) Material(ctx context.Context, principal, uuid string) (Detail, e
 	d := Detail{Row: rows[0], Packages: []PackageView{}}
 
 	var (
-		m    opt.Material
-		tags string
+		m                              opt.Material
+		tags, photos, secondary, certs string
 	)
 
 	err = s.db.QueryRowContext(ctx, `SELECT uuid, slug, brand_slug, name, class, type, abbreviation, color_rgba, density,
 		hardness_shore_d, min_print_temp, max_print_temp, preheat_temp, min_bed_temp, max_bed_temp, chamber_temp,
-		min_chamber_temp, max_chamber_temp, drying_temp, drying_time_min, transmission_distance, tags FROM materials
+		min_chamber_temp, max_chamber_temp, drying_temp, drying_time_min, transmission_distance, tags, url, photos,
+		secondary_colors, ral_code, hardness_shore_a, min_nozzle_diameter, certifications FROM materials
 		WHERE uuid = $1`, uuid).
 		Scan(&m.UUID, &m.Slug, &m.BrandSlug, &m.Name, &m.Class, &m.Type, &m.Abbreviation, &m.ColorRGBA, &m.Density,
 			&m.HardnessShoreD, &m.MinPrintTemp, &m.MaxPrintTemp, &m.PreheatTemp, &m.MinBedTemp, &m.MaxBedTemp, &m.ChamberTemp,
-			&m.MinChamberTemp, &m.MaxChamberTemp, &m.DryingTemp, &m.DryingTimeMin, &m.TransmissionDistance, &tags)
-	if tags != "" {
-		m.Tags = strings.Split(tags, ",")
-	}
+			&m.MinChamberTemp, &m.MaxChamberTemp, &m.DryingTemp, &m.DryingTimeMin, &m.TransmissionDistance, &tags, &m.URL,
+			&photos, &secondary, &m.RALCode, &m.HardnessShoreA, &m.MinNozzleDiameter, &certs)
+	m.Tags, m.SecondaryColors, m.Certifications = splitList(tags), splitList(secondary), splitList(certs)
+	// The column is written by this module from a list it built, so a row
+	// that does not read is left without photos rather than refused.
+	_ = json.Unmarshal([]byte(photos), &m.Photos)
 
 	switch {
 	case err == nil:
@@ -444,6 +458,34 @@ func (s *Store) packages(ctx context.Context, materialSlug string) ([]PackageVie
 	}
 
 	return out, rows.Err()
+}
+
+// splitList reads a comma-separated column, nil for an empty one.
+func splitList(s string) []string {
+	if s == "" {
+		return nil
+	}
+
+	return strings.Split(s, ",")
+}
+
+// PhotoURL answers the address of the photo GET /materials/{uuid}/photo
+// serves for a catalogue material. ErrNotFound when the material is not in
+// the catalogue or has no photo on opt.PhotoHost.
+func (s *Store) PhotoURL(ctx context.Context, uuid string) (string, error) {
+	var photo string
+
+	err := s.db.QueryRowContext(ctx, `SELECT photo_url FROM materials WHERE uuid = $1`, uuid).Scan(&photo)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return "", ErrNotFound
+	case err != nil:
+		return "", fmt.Errorf("read the photo: %w", err)
+	case photo == "":
+		return "", ErrNotFound
+	}
+
+	return photo, nil
 }
 
 func boolInt(b bool) int {

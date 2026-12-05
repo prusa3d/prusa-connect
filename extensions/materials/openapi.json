@@ -347,6 +347,58 @@
         }
       }
     },
+    "/materials/{uuid}/photo": {
+      "get": {
+        "operationId": "get-material-photo",
+        "summary": "A material's photo",
+        "description": "The catalogue's first photo of a material on files.openprinttag.org, a PNG, JPEG, WebP or GIF of at most 960 KiB. The module fetches it once and serves it from its data directory after, so a browser never reaches the catalogue's host. A material with no such photo is not found. The host takes view_resource on the module's instance before this is called.",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "description": "The material's uuid.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo.",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/gif": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Refused"
+          }
+        }
+      }
+    },
     "/materials/{uuid}/spools": {
       "get": {
         "operationId": "list-material-spools",
@@ -1309,6 +1361,7 @@
               "materials/NOT_OPERATOR",
               "materials/NOT_REPORTED",
               "materials/NO_PRINCIPAL",
+              "materials/PHOTO_UNAVAILABLE",
               "materials/SHELF_FULL",
               "materials/SPOOL_ARCHIVED",
               "materials/SPOOL_ASSIGNED",
@@ -1564,6 +1617,14 @@
           "capacity_g": {
             "type": "number",
             "description": "The filament those spools held when full, their full weight less the empty spool, in grams. Left out when one of them has no full weight recorded."
+          },
+          "photo": {
+            "type": "boolean",
+            "description": "Whether GET /materials/{uuid}/photo answers a picture of the material. Only a catalogue material with a photo on files.openprinttag.org has one."
+          },
+          "url": {
+            "type": "string",
+            "description": "The material's page at its maker, an https address. Left out when the catalogue names none."
           }
         },
         "required": [
@@ -1578,7 +1639,8 @@
           "spools",
           "assigned_spools",
           "remaining_g",
-          "free_g"
+          "free_g",
+          "photo"
         ]
       },
       "Page": {
@@ -1710,6 +1772,57 @@
               "type": "string"
             },
             "description": "The catalogue's own tags, such as abrasive or contains_carbon_fiber, in its order. Absent when it gives none."
+          },
+          "min_nozzle_diameter": {
+            "type": "number",
+            "description": "The smallest nozzle that prints it, mm."
+          },
+          "hardness_shore_a": {
+            "type": "number",
+            "description": "Hardness, Shore A."
+          },
+          "ral_code": {
+            "type": "string",
+            "description": "The colour as a RAL code, such as RAL 9003. Absent when the catalogue gives none."
+          },
+          "secondary_colors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Its other colours, each as #rrggbbaa, at most five. Absent when it has none."
+          },
+          "certifications": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The catalogue's certification labels, such as ul_2904. Absent when it gives none."
+          },
+          "url": {
+            "type": "string",
+            "description": "The material's page at its maker, an https address. Left out when the catalogue names none."
+          },
+          "photos": {
+            "type": "array",
+            "description": "The catalogue's photos of the material, in its order, each an https address on whatever host the catalogue names. GET /materials/{uuid}/photo serves the first on files.openprinttag.org. Absent when it gives none.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "description": "The https address of the photo."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "What it shows: unspecified, package or print."
+                }
+              },
+              "required": [
+                "url",
+                "type"
+              ]
+            }
           }
         },
         "required": [
@@ -2122,6 +2235,14 @@
               }
             ],
             "description": "The printer tool the spool is on, null for none. A spool on a tool cannot be archived or deleted until it is unassigned."
+          },
+          "photo": {
+            "type": "boolean",
+            "description": "Whether GET /materials/{material_uuid}/photo answers a picture of the spool's material."
+          },
+          "url": {
+            "type": "string",
+            "description": "The page of the spool's catalogue material at its maker. Left out when there is none."
           }
         },
         "required": [
@@ -2142,7 +2263,8 @@
           "created_at",
           "updated_at",
           "archived_at",
-          "tool"
+          "tool",
+          "photo"
         ]
       },
       "SpoolsDraft": {
