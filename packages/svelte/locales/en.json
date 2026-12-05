@@ -73,6 +73,8 @@
   "primitives.listing.descending": "Descending",
   "primitives.materialArt.filament": "Filament",
   "primitives.materialArt.resin": "Resin",
+  "primitives.materialPill.ordered": "{order}. {name}",
+  "primitives.materialPill.typed": "{label}, {type}",
   "primitives.materialSwatch.colour": "Filament colour",
   "primitives.materialSwatch.noColour": "No colour recorded",
   "primitives.materialSwatch.photo": "Photo of {name}",

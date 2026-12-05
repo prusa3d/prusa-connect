@@ -3012,6 +3012,8 @@
   "primitives.lineChart.threshold": "{label}, {value}",
   "primitives.materialArt.filament": "Filament",
   "primitives.materialArt.resin": "Pryskyřice",
+  "primitives.materialPill.ordered": "{order}. {name}",
+  "primitives.materialPill.typed": "{label}, {type}",
   "primitives.materialSwatch.colour": "Barva filamentu",
   "primitives.materialSwatch.noColour": "Barva není zaznamenána",
   "primitives.materialSwatch.photo": "Fotka: {name}",

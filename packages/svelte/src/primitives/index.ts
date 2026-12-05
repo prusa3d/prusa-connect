@@ -352,6 +352,14 @@ export {
 } from './connect-logo';
 export { MaterialArt, type MaterialArtProps } from './material-art';
 export {
+  MaterialPill,
+  type MaterialPillPressProps,
+  type MaterialPillProps,
+  type MaterialPillShape,
+  type MaterialPillSize,
+  type PillMaterial,
+} from './material-pill';
+export {
   MaterialSwatch,
   type MaterialSwatchProps,
   type SwatchMaterial,
