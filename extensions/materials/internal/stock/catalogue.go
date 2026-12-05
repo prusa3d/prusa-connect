@@ -3,6 +3,7 @@ package stock
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -125,6 +126,14 @@ func (s *Store) ReplaceCatalogue(
 			m.TransmissionDistance,
 			colour.Family(m.ColorRGBA),
 			strings.Join(m.Tags, ","),
+			m.URL,
+			photosJSON(m.Photos),
+			opt.ServedPhoto(m.Photos),
+			strings.Join(m.SecondaryColors, ","),
+			m.RALCode,
+			m.HardnessShoreA,
+			m.MinNozzleDiameter,
+			strings.Join(m.Certifications, ","),
 		}
 	})
 	packages := dedupe(&skipped, snap.Packages, func(p opt.Package) (string, string, []any) {
@@ -143,8 +152,9 @@ func (s *Store) ReplaceCatalogue(
 			"materials",
 			"uuid, slug, brand_slug, name, class, type, abbreviation, color_rgba, density, hardness_shore_d, " +
 				"min_print_temp, max_print_temp, preheat_temp, min_bed_temp, max_bed_temp, chamber_temp, min_chamber_temp, " +
-				"max_chamber_temp, drying_temp, drying_time_min, transmission_distance, color_family, tags",
-			23,
+				"max_chamber_temp, drying_temp, drying_time_min, transmission_distance, color_family, tags, " +
+				"url, photos, photo_url, secondary_colors, ral_code, hardness_shore_a, min_nozzle_diameter, certifications",
+			31,
 			materials,
 		},
 		{
@@ -242,6 +252,20 @@ func clearStaging(ctx context.Context, e execer) error {
 	}
 
 	return nil
+}
+
+// photosJSON is the photos column: the list as a JSON array, "[]" for none.
+func photosJSON(photos []opt.Photo) string {
+	if len(photos) == 0 {
+		return "[]"
+	}
+
+	b, err := json.Marshal(photos)
+	if err != nil {
+		return "[]" // a list of two strings per item always marshals
+	}
+
+	return string(b)
 }
 
 func nilIfEmpty(s string) any {

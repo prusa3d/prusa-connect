@@ -7,6 +7,18 @@ Write the entry in the same change as the code. One bullet per behaviour a
 person outside this repository can observe: a route, a setting, a screen, a
 refusal. Name the route and the setting key, never a function or a file.
 
+## 0.3.2 - 2026-12-04
+
+### Added
+
+- A catalogue material keeps the catalogue's photos, its maker's page, its other colours, its RAL code, its Shore A hardness, the smallest nozzle that prints it and its certifications. `GET /materials/{uuid}` answers them under `material`, as `photos`, `url`, `secondary_colors`, `ral_code`, `hardness_shore_a`, `min_nozzle_diameter` and `certifications`.
+- `GET /materials/{uuid}/photo` answers the catalogue's first photo of a material on files.openprinttag.org. The module fetches it once and serves it from its data directory after, so a browser never reaches that host. The rows of `GET /materials` and `GET /materials/{uuid}`, and every spool of `GET /spools`, carry `photo`, true when the route has a picture, and `url`, the maker's page.
+- The colour swatch of a material with a photo shows the photo while it is hovered or focused, in the materials list and in the Add material picker. A material's page shows the photo in place of the drawing of a spool, and a link to the maker's page. It also shows the Shore A hardness, the smallest nozzle and the RAL code where the catalogue gives them. A photo that fails to load leaves the drawing of a spool or a bottle in the material's colour, never a broken image.
+
+### Changed
+
+- The first download of the catalogue after this upgrade imports it again, even when the catalogue has not changed, so the materials already loaded gain these fields.
+
 ## 0.3.1 - 2026-12-03
 
 ### Fixed

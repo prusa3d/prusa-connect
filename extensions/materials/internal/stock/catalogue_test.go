@@ -2,6 +2,7 @@ package stock
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -354,6 +355,105 @@ func TestReplaceCatalogueReportsNothingWhenUnchanged(t *testing.T) {
 			})
 			if err != nil || !unchanged {
 				t.Fatalf("unchanged=%v err=%v", unchanged, err)
+			}
+		})
+	}
+}
+
+// The import keeps the photos and the fields a custom material has, and the
+// list, the detail and a spool of the material say a photo is served.
+func TestReplaceCatalogueKeepsPhotosAndTheOtherFields(t *testing.T) {
+	for _, engine := range dbtest.Engines(t) {
+		t.Run(string(engine.Name), func(t *testing.T) {
+			s := New(dbtest.Open(t, engine.Grant(t)), engine.Name)
+			ctx := context.Background()
+			shoreA, nozzle := 90.0, 0.4
+			served := "https://" + opt.PhotoHost + "/prusament/petg/a.png"
+
+			snap := snapshot("a")
+			snap.Materials[0].URL = "https://www.prusa3d.com/product/petg/"
+			snap.Materials[0].Photos = []opt.Photo{
+				{URL: "https://example.com/x.png", Type: "print"},
+				{URL: served, Type: "unspecified"},
+			}
+			snap.Materials[0].SecondaryColors = []string{"#ffffffff", "#00cc00ff"}
+			snap.Materials[0].Certifications = []string{"ul_2904"}
+			snap.Materials[0].RALCode = "RAL 9003"
+			snap.Materials[0].HardnessShoreA = &shoreA
+			snap.Materials[0].MinNozzleDiameter = &nozzle
+			snap.Materials = append(
+				snap.Materials,
+				opt.Material{UUID: "m-bare", Slug: "m-bare", BrandSlug: "b-a", Name: "Bare"},
+				// Photos on another host only: the module cannot fetch them.
+				opt.Material{
+					UUID: "m-away", Slug: "m-away", BrandSlug: "b-a", Name: "Away",
+					Photos: []opt.Photo{{URL: "https://example.com/away.png", Type: "unspecified"}},
+				},
+			)
+
+			if _, _, err := s.ReplaceCatalogue(ctx, snap, t0, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			page, err := s.List(ctx, "alice", ListQuery{Order: "name"})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			photo := map[string]bool{}
+			for _, r := range page.Rows {
+				photo[r.UUID] = r.Photo
+				if r.UUID == "m-a" && r.URL != "https://www.prusa3d.com/product/petg/" {
+					t.Errorf("the row's url is %q", r.URL)
+				}
+			}
+
+			if !photo["m-a"] || photo["m-bare"] || photo["m-away"] {
+				t.Errorf("photo flags %v, want m-a only", photo)
+			}
+
+			d, err := s.Material(ctx, "alice", "m-a")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			m := d.Material
+			if m == nil || len(m.Photos) != 2 || m.Photos[1].URL != served || len(m.SecondaryColors) != 2 ||
+				len(
+					m.Certifications,
+				) != 1 || m.RALCode != "RAL 9003" || m.HardnessShoreA == nil || *m.HardnessShoreA != 90 ||
+				m.MinNozzleDiameter == nil || *m.MinNozzleDiameter != 0.4 {
+				t.Fatalf("the detail lost a field: %+v", m)
+			}
+
+			got, err := s.PhotoURL(ctx, "m-a")
+			if err != nil || got != served {
+				t.Errorf("PhotoURL answered %q %v, want the photo on %s", got, err, opt.PhotoHost)
+			}
+
+			if _, err = s.PhotoURL(ctx, "m-bare"); !errors.Is(err, ErrNotFound) {
+				t.Errorf("a material with no photo answered %v", err)
+			}
+
+			if _, err = s.PhotoURL(ctx, "m-away"); !errors.Is(err, ErrNotFound) {
+				t.Errorf("a material with photos on another host only answered %v", err)
+			}
+
+			if _, err = s.db.Exec(
+				`INSERT INTO spools (uuid, material_uuid, material_source, remaining_weight_g, created_at, updated_at)
+				VALUES ('s-1', 'm-a', 'catalogue', 500, $1, $1)`,
+				s.at(t0),
+			); err != nil {
+				t.Fatal(err)
+			}
+
+			spools, err := s.Spools(ctx, "", 0, 10)
+			if err != nil || len(spools.Spools) != 1 {
+				t.Fatalf("spools %+v %v", spools, err)
+			}
+
+			if sp := spools.Spools[0]; !sp.Photo || sp.URL != "https://www.prusa3d.com/product/petg/" {
+				t.Errorf("the spool says photo=%v url=%q", sp.Photo, sp.URL)
 			}
 		})
 	}

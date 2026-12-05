@@ -209,6 +209,17 @@ var (
 		Title:  "only a spool added by hand merges, into a spool a printer reported of the same material",
 	}
 
+	// PhotoUnavailable reports a photo this module could not fetch from the
+	// catalogue's host, or one the host answered with something that is not
+	// an image of an accepted size. The material has a photo; a later request
+	// may fetch it.
+	PhotoUnavailable = Code{
+		Name:      "materials/PHOTO_UNAVAILABLE",
+		Status:    http.StatusBadGateway,
+		Title:     "the photo could not be fetched",
+		Retryable: true,
+	}
+
 	// StoreFailed reports a database that could not answer. Nothing the
 	// caller sent is at fault and the same request can work a moment later.
 	StoreFailed = Code{
@@ -247,6 +258,7 @@ func Codes() []Code {
 		SpoolArchived,
 		NotReported,
 		MergeRefused,
+		PhotoUnavailable,
 	}
 
 	sort.Slice(held, func(a, b int) bool { return held[a].Name < held[b].Name })

@@ -27,7 +27,12 @@
   import PlusIcon from '@lucide/svelte/icons/plus';
   import { onMount, untrack } from 'svelte';
 
-  import type { Detail, MaterialFields, MaterialsService } from '../api';
+  import {
+    photoUrl,
+    type Detail,
+    type MaterialFields,
+    type MaterialsService,
+  } from '../api';
   import { heldCatalogue } from '../catalogue.svelte';
   import { heldHost } from '../host';
   import { MaterialList } from '../list.svelte';
@@ -291,6 +296,8 @@
                     ]}
                     onclick={() => void pick(row.uuid)}
                   >
+                    <!-- Inside the row's button, so the photo shows on hover
+                         and the button keeps the keyboard. -->
                     <MaterialSwatch
                       class="size-10 shrink-0"
                       material={{
@@ -298,6 +305,8 @@
                         colorRgba:
                           row.color_rgba === '' ? undefined : row.color_rgba,
                       }}
+                      photo={row.photo ? photoUrl(host, row.uuid) : undefined}
+                      focusable={false}
                     />
                     <span class="flex min-w-0 flex-1 flex-col">
                       <span class="truncate font-medium">{row.name}</span>
@@ -348,6 +357,7 @@
                   colorRgba:
                     picked.color_rgba === '' ? undefined : picked.color_rgba,
                 }}
+                photo={picked.photo ? photoUrl(host, picked.uuid) : undefined}
               />
               <div class="min-w-0">
                 <p class="truncate text-base font-semibold">{picked.name}</p>

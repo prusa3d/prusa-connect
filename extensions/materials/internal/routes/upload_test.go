@@ -174,7 +174,7 @@ func TestAManagedCatalogueRefusesDownloadAndUpload(t *testing.T) {
 
 	h := newHarness(t, nil)
 	h.handler = routes.New(h.store, h.imp, routes.Sources{DataDir: h.data, Managed: true}, h.live, h.fleet,
-		h.seen, h.access)
+		h.seen, h.access, h.photos)
 	staged := h.stage(t)
 
 	status, answer := h.send(t, "user:alice", http.MethodPost, "/catalogue/download", "")
@@ -228,7 +228,7 @@ func TestAnUploadWithoutTheGrantedRouteIsRefused(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t, nil)
-	h.handler = routes.New(h.store, h.imp, routes.Sources{DataDir: h.data}, h.live, h.fleet, h.seen, h.access)
+	h.handler = routes.New(h.store, h.imp, routes.Sources{DataDir: h.data}, h.live, h.fleet, h.seen, h.access, h.photos)
 
 	status, answer := h.upload(t, "")
 	if status != http.StatusConflict || answer["code"] != routes.UploadNotApproved.Name {

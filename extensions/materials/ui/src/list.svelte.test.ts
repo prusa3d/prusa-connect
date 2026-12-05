@@ -20,6 +20,7 @@ const row = (uuid: string, is_favourite = false) => ({
   assigned_spools: 0,
   remaining_g: 0,
   free_g: 0,
+  photo: false,
 });
 
 const page = (rows: ReturnType<typeof row>[], next?: number) => ({
