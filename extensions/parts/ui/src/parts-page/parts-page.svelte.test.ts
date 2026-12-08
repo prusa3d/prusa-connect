@@ -972,3 +972,60 @@ describe('the parts page', () => {
       .toBeVisible();
   });
 });
+
+describe('the file links of a part', () => {
+  it('opens the file page from the name on the Files tab', async () => {
+    window.history.replaceState(null, '', `${window.location.pathname}?part=5`);
+    await open({
+      routes: {
+        [`GET ${MOUNT}/parts/5`]: {
+          status: 200,
+          body: { part: HOOK, principal: 'user:demo' },
+        },
+      },
+    });
+    await expect
+      .element(page.getByRole('heading', { level: 1, name: 'Bike hook' }))
+      .toBeVisible();
+
+    await userEvent.click(page.getByRole('tab', { name: /Files/ }));
+    const name = page.getByRole('link', { name: 'hook.bgcode' });
+    await expect.element(name).toBeVisible();
+    expect(name.elements()[0]?.getAttribute('href')).toBe(
+      '/storage/local/file/parts%2F5%2Fa1%2Fhook.bgcode',
+    );
+    expect(name.elements()[0]?.hasAttribute('download')).toBe(false);
+
+    const icon = page.getByRole('link', { name: 'Download hook.bgcode' });
+    await expect.element(icon).toBeVisible();
+    expect(icon.elements()[0]?.getAttribute('download')).toBe('hook.bgcode');
+  });
+
+  it('opens the file page from the name on the Versions tab', async () => {
+    window.history.replaceState(null, '', `${window.location.pathname}?part=5`);
+    await open({
+      routes: {
+        [`GET ${MOUNT}/parts/5`]: {
+          status: 200,
+          body: { part: HOOK, principal: 'user:demo' },
+        },
+      },
+    });
+    await expect
+      .element(page.getByRole('heading', { level: 1, name: 'Bike hook' }))
+      .toBeVisible();
+
+    await userEvent.click(page.getByRole('tab', { name: /Versions/ }));
+    await expect.element(page.getByTestId('version')).toBeVisible();
+    const name = page.getByRole('link', { name: 'hook.bgcode' });
+    await expect.element(name).toBeVisible();
+    expect(name.elements()[0]?.getAttribute('href')).toBe(
+      '/storage/local/file/parts%2F5%2Fa1%2Fhook.bgcode',
+    );
+    expect(name.elements()[0]?.hasAttribute('download')).toBe(false);
+
+    const icon = page.getByRole('link', { name: 'Download hook.bgcode' });
+    await expect.element(icon).toBeVisible();
+    expect(icon.elements()[0]?.getAttribute('download')).toBe('hook.bgcode');
+  });
+});

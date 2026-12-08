@@ -4,6 +4,16 @@ What changed in this module, newest first. The top heading is the version
 `module.yaml` declares and the version this process reports to the host, and
 `changelog_test.go` fails when the three differ.
 
+## 0.3.12 - 2026-12-10
+
+### Changed
+
+- Clicking a file's name opens its page in Storage instead of downloading the file. The download icon still downloads it.
+
+### Fixed
+
+- The hover underline of a file name stays whole. The old offset drew it below the clipped part of the name, where it vanished.
+
 ## 0.3.11 - 2026-12-09
 
 ### Fixed

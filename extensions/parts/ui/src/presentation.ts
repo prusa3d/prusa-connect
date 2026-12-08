@@ -86,6 +86,16 @@ export const fileThumbnail = (
   return undefined;
 };
 
+/**
+ * The address of the Storage page for one file, where a person reads what it
+ * is, sees its picture and downloads it. The app owns this address:
+ * `/storage/{storage}/file/{path}`, with the path encoded as one part. The
+ * app answers a click on such a link inside its own page, so the person
+ * leaves this module without a reload.
+ */
+export const fileDetailHref = (storage: string, path: string): string =>
+  `/storage/${encodeURIComponent(storage)}/file/${encodeURIComponent(path)}`;
+
 /** The tags a person typed, as the module keeps them: lower case, one each. */
 export const tagsOf = (written: string): string[] => {
   const out: string[] = [];
