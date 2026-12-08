@@ -26,6 +26,7 @@ import (
 	"github.com/prusa3d/materials/internal/dbtest"
 	"github.com/prusa3d/materials/internal/importer"
 	"github.com/prusa3d/materials/internal/opt"
+	"github.com/prusa3d/materials/internal/photos"
 	"github.com/prusa3d/materials/internal/printers"
 	"github.com/prusa3d/materials/internal/routes"
 	"github.com/prusa3d/materials/internal/settings"
@@ -47,6 +48,28 @@ type harness struct {
 	fleet  fleet
 	access *access
 	seen   *seen
+	photos *pictures
+}
+
+// pictures stands in for the photo cache: it answers the photos it holds by
+// address and fails every other.
+type pictures struct {
+	mu    sync.Mutex
+	held  map[string]photos.Photo
+	asked []string
+}
+
+func (p *pictures) Get(_ context.Context, address string) (photos.Photo, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.asked = append(p.asked, address)
+
+	if photo, ok := p.held[address]; ok {
+		return photo, nil
+	}
+
+	return photos.Photo{}, errors.New("the host did not answer")
 }
 
 // fleet is the printers as the follower last read them, by id.
@@ -172,6 +195,7 @@ func newHarness(t *testing.T, fetch importer.Fetch) harness {
 
 	listing := &seen{fleet: printers, access: asks}
 	data := t.TempDir()
+	held := &pictures{held: map[string]photos.Photo{}}
 
 	return harness{
 		handler: routes.New(
@@ -182,6 +206,7 @@ func newHarness(t *testing.T, fetch importer.Fetch) harness {
 			printers,
 			listing,
 			asks,
+			held,
 		),
 		data:   data,
 		seen:   listing,
@@ -191,6 +216,7 @@ func newHarness(t *testing.T, fetch importer.Fetch) harness {
 		live:   live,
 		fleet:  printers,
 		access: asks,
+		photos: held,
 	}
 }
 
@@ -1455,7 +1481,7 @@ func TestASpoolsPrinterIsHiddenBeforeThePrintersAreListed(t *testing.T) {
 	}
 
 	h.handler = routes.New(h.store, h.imp, routes.Sources{DataDir: h.data}, h.live, unlisted{},
-		&seen{access: h.access}, h.access)
+		&seen{access: h.access}, h.access, h.photos)
 
 	tool := func(who string) map[string]any {
 		_, page := h.send(t, who, http.MethodGet, "/spools", "")
@@ -1617,5 +1643,53 @@ func TestAFleetOfHundredsIsListedInAFewCalls(t *testing.T) {
 	// Printers asked for by id are the only ones asked about.
 	if h.access.asked != 12 {
 		t.Errorf("2 printers asked for by id took %d questions", h.access.asked-10)
+	}
+}
+
+func TestThePhotoOfAMaterialIsServed(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil)
+	served := "https://" + opt.PhotoHost + "/prusament/pla/a.png"
+	body := []byte("\x89PNG\r\n\x1a\n picture")
+	h.photos.held[served] = photos.Photo{Body: body, ContentType: "image/png"}
+
+	snap := opt.Snapshot{
+		Meta:   opt.Meta{DataHash: "h-photo"},
+		Brands: []opt.Brand{{UUID: "b-1", Slug: "prusament", Name: "Prusament"}},
+		Materials: []opt.Material{
+			{UUID: "m-photo", Slug: "pla", BrandSlug: "prusament", Name: "PLA", Class: "FFF",
+				URL: "https://www.prusa3d.com/product/pla/", Photos: []opt.Photo{{URL: served, Type: "unspecified"}}},
+			{UUID: "m-none", Slug: "petg", BrandSlug: "prusament", Name: "PETG", Class: "FFF"},
+			{UUID: "m-away", Slug: "asa", BrandSlug: "prusament", Name: "ASA", Class: "FFF",
+				Photos: []opt.Photo{{URL: "https://" + opt.PhotoHost + "/prusament/asa/b.png", Type: "unspecified"}}},
+		},
+	}
+	if _, _, err := h.store.ReplaceCatalogue(context.Background(), snap, time.Now(), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	status, raw := h.sendRaw(t, "user:alice", http.MethodGet, "/materials/m-photo/photo", "")
+	if status != http.StatusOK || string(raw) != string(body) {
+		t.Fatalf("the photo answered %d %q", status, raw)
+	}
+
+	_, row := h.send(t, "user:alice", http.MethodGet, "/materials/m-photo", "")
+	if row["photo"] != true || row["url"] != "https://www.prusa3d.com/product/pla/" {
+		t.Errorf("the material says photo=%v url=%v", row["photo"], row["url"])
+	}
+
+	status, answer := h.send(t, "user:alice", http.MethodGet, "/materials/m-none/photo", "")
+	if status != http.StatusNotFound || answer["code"] != routes.NotFound.Name {
+		t.Errorf("a material with no photo answered %d %v", status, answer)
+	}
+
+	status, answer = h.send(t, "user:alice", http.MethodGet, "/materials/m-away/photo", "")
+	if status != http.StatusBadGateway || answer["code"] != routes.PhotoUnavailable.Name {
+		t.Errorf("a photo the host did not give answered %d %v", status, answer)
+	}
+
+	if detail, _ := answer["detail"].(string); strings.Contains(detail, opt.PhotoHost) {
+		t.Errorf("the refusal names the address: %q", detail)
 	}
 }

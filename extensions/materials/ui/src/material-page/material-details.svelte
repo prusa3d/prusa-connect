@@ -19,11 +19,10 @@
     formatNumber,
     formatUnit,
   } from '@prusa/connect-ui/i18n';
-  import { MaterialSwatch } from '@prusa/connect-ui/primitives';
+  import { MaterialArt, MaterialSwatch } from '@prusa/connect-ui/primitives';
 
-  import type { Detail } from '../api';
-  import { shownColour } from '../css-colour';
-  import MaterialIcon from '../material-icon/material-icon.svelte';
+  import { photoUrl, type Detail } from '../api';
+  import { cssColour, shownColour } from '../css-colour';
   import { heldHost } from '../host';
 
   let {
@@ -37,7 +36,17 @@
     wrapValues?: boolean;
   } = $props();
 
-  const t = heldHost().t;
+  const host = heldHost();
+  const t = host.t;
+
+  // The catalogue's photo, served by this module, stands where the drawing of
+  // a spool or a bottle stands for a material without one.
+  // A photo that fails to load leaves the drawing, never a broken image.
+  let failed = $state<string | undefined>(undefined);
+  const photo = $derived(
+    detail.photo ? photoUrl(host, detail.uuid) : undefined,
+  );
+  const makerPage = $derived(detail.material?.url);
 
   // The catalogue's fields and the custom one's, as one bag: a material has one
   // of the two, and both name a field the same way.
@@ -106,11 +115,38 @@
       id: 'hardness',
       label: t('materials.details.hardness'),
       value:
-        fields.hardness_shore_d === undefined
+        [
+          fields.hardness_shore_d === undefined
+            ? undefined
+            : t('materials.details.hardnessValue', {
+                hardness: fields.hardness_shore_d,
+              }),
+          fields.hardness_shore_a === undefined
+            ? undefined
+            : t('materials.details.hardnessShoreAValue', {
+                hardness: fields.hardness_shore_a,
+              }),
+        ]
+          .filter((v) => v !== undefined)
+          .join(' · ') || undefined,
+    },
+    {
+      id: 'smallestNozzle',
+      label: t('materials.details.smallestNozzle'),
+      value:
+        fields.min_nozzle_diameter === undefined
           ? undefined
-          : t('materials.details.hardnessValue', {
-              hardness: fields.hardness_shore_d,
+          : t('materials.details.smallestNozzleValue', {
+              size: formatNumber(fields.min_nozzle_diameter),
             }),
+    },
+    {
+      id: 'ral',
+      label: t('materials.details.ral'),
+      value:
+        fields.ral_code === undefined || fields.ral_code === ''
+          ? undefined
+          : fields.ral_code,
     },
     {
       id: 'colour',
@@ -140,11 +176,28 @@
 
 <div data-part="material-details" class="flex items-start gap-4">
   {#if !bare}
-    <MaterialIcon
-      class="size-28"
-      materialClass={detail.class}
-      colorRgba={detail.color_rgba}
-    />
+    {#if photo && failed !== photo}
+      <img
+        src={photo}
+        alt={t('materials.details.photo', { name: detail.name })}
+        data-part="material-photo"
+        class="rounded-card size-28 shrink-0 border border-border bg-white object-contain"
+        loading="lazy"
+        decoding="async"
+        onerror={() => (failed = photo)}
+      />
+    {:else}
+      <MaterialArt
+        class="size-28"
+        materialClass={detail.class}
+        colorRgba={cssColour(detail.color_rgba)}
+        label={t(
+          detail.class === 'SLA'
+            ? 'materials.filter.sla'
+            : 'materials.filter.fff',
+        )}
+      />
+    {/if}
   {/if}
   <div class="flex min-w-0 flex-1 flex-col gap-4">
     {#if !bare}
@@ -153,6 +206,17 @@
           .filter((s) => s !== '')
           .join(' · ')}
       </p>
+      {#if makerPage}
+        <a
+          href={makerPage}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-part="maker-page"
+          class="text-sm text-link underline-offset-4 hover:underline"
+        >
+          {t('materials.details.makerPage')}
+        </a>
+      {/if}
     {/if}
     {#if shown.length > 0}
       <dl class={['specs grid gap-x-8 gap-y-4', { 'wrap-values': wrapValues }]}>

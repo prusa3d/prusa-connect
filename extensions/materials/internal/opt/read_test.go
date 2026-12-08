@@ -337,3 +337,84 @@ func TestDirectoryRecordsCountsASignatureAcrossTwoBlocks(t *testing.T) {
 		}
 	}
 }
+
+const petg = `uuid: m2
+slug: prusament-petg-clear
+brand:
+  slug: prusament
+name: PETG Clear
+class: FFF
+type: PETG
+abbreviation: PETG
+primary_color:
+  color_rgba: '#e4e7e5ff'
+secondary_colors:
+  - color_rgba: '#ffffffff'
+  - color_rgba: 'not a colour'
+certifications:
+  - ul_2904
+  - Not A Label
+url: https://www.prusa3d.com/product/prusament-petg-clear-1kg/
+photos:
+  - url: https://files.openprinttag.org/prusament/prusament-petg-clear/c67969b9ba4c.png
+    type: unspecified
+  - url: http://example.com/plain-http.png
+    type: package
+  - url: https://example.com/print.png
+    type: Print!
+properties:
+  density: 1.27
+  hardness_shore_a: 90
+  color_ral: RAL 9003
+  min_nozzle_diameter: 0.4
+`
+
+func TestReadKeepsPhotosAndTheOtherCatalogueFields(t *testing.T) {
+	files := catalogue("t")
+	files["t/data/materials/prusament/petg.yaml"] = petg
+	r, n := zipOf(t, files)
+
+	s, err := Read(r, n, DefaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var m Material
+	for _, got := range s.Materials {
+		if got.UUID == "m2" {
+			m = got
+		}
+	}
+
+	if m.HardnessShoreA == nil || *m.HardnessShoreA != 90 || m.MinNozzleDiameter == nil || *m.MinNozzleDiameter != 0.4 {
+		t.Errorf("shore A or the smallest nozzle was dropped: %+v", m)
+	}
+
+	if m.RALCode != "RAL 9003" || m.URL != "https://www.prusa3d.com/product/prusament-petg-clear-1kg/" {
+		t.Errorf("RAL %q, url %q", m.RALCode, m.URL)
+	}
+
+	if len(m.SecondaryColors) != 1 || m.SecondaryColors[0] != "#ffffffff" {
+		t.Errorf("secondary colours %v, want the one valid colour", m.SecondaryColors)
+	}
+
+	if len(m.Certifications) != 1 || m.Certifications[0] != "ul_2904" {
+		t.Errorf("certifications %v, want the one label", m.Certifications)
+	}
+
+	want := []Photo{
+		{URL: "https://files.openprinttag.org/prusament/prusament-petg-clear/c67969b9ba4c.png", Type: "unspecified"},
+		{URL: "https://example.com/print.png", Type: "unspecified"},
+	}
+	if len(m.Photos) != len(want) || m.Photos[0] != want[0] || m.Photos[1] != want[1] {
+		t.Errorf("photos %+v, want %+v", m.Photos, want)
+	}
+
+	if got := ServedPhoto(m.Photos); got != want[0].URL {
+		t.Errorf("the served photo is %q, want the first on %s", got, PhotoHost)
+	}
+
+	if got := ServedPhoto(m.Photos[1:]); got != "" {
+		t.Errorf("a photo on another host is served: %q", got)
+	}
+}

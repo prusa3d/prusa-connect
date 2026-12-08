@@ -201,6 +201,7 @@ function readCatalogue(snapshot: Snapshot) {
             updated_at: '2026-11-12T15:40:00Z',
             archived_at: null,
             tool,
+            photo: false,
           };
         });
       })
@@ -215,6 +216,7 @@ function readCatalogue(snapshot: Snapshot) {
       is_favourite: false,
       is_custom: false,
       ...stockOf(spools),
+      photo: false,
     };
     return { material, row, spools };
   });
@@ -276,6 +278,7 @@ function customDetail(
     ),
     custom,
     packages: [],
+    photo: false,
   };
 }
 
@@ -654,6 +657,7 @@ export function materialReading(
         updated_at: now,
         archived_at: null,
         tool: null,
+        photo: false,
       }),
     );
     stored.addedSpools = [...(stored.addedSpools ?? []), ...added];

@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
@@ -41,6 +43,10 @@ type yContainer struct {
 	EmptyWeightG *float64 `yaml:"empty_weight"`
 }
 
+type yColour struct {
+	ColorRGBA string `yaml:"color_rgba"`
+}
+
 type yMaterial struct {
 	UUID         string   `yaml:"uuid"`
 	Slug         string   `yaml:"slug"`
@@ -50,12 +56,19 @@ type yMaterial struct {
 	Type         string   `yaml:"type"`
 	Abbreviation string   `yaml:"abbreviation"`
 	Tags         []string `yaml:"tags"`
-	PrimaryColor struct {
-		ColorRGBA string `yaml:"color_rgba"`
-	} `yaml:"primary_color"`
-	Properties struct {
+	PrimaryColor yColour  `yaml:"primary_color"`
+	// SecondaryColors, Certifications, URL and Photos sit at the top of a
+	// material.
+	SecondaryColors []yColour `yaml:"secondary_colors"`
+	Certifications  []string  `yaml:"certifications"`
+	URL             string    `yaml:"url"`
+	Photos          []Photo   `yaml:"photos"`
+	Properties      struct {
 		Density              *float64 `yaml:"density"`
+		HardnessShoreA       *float64 `yaml:"hardness_shore_a"`
 		HardnessShoreD       *float64 `yaml:"hardness_shore_d"`
+		ColorRAL             string   `yaml:"color_ral"`
+		MinNozzleDiameter    *float64 `yaml:"min_nozzle_diameter"`
 		TransmissionDistance *float64 `yaml:"transmission_distance"`
 		MinPrintTemp         *int     `yaml:"min_print_temperature"`
 		MaxPrintTemp         *int     `yaml:"max_print_temperature"`
@@ -247,6 +260,12 @@ func (s *Snapshot) add(rest, folder string, b []byte) bool {
 			MinBedTemp: p.MinBedTemp, MaxBedTemp: p.MaxBedTemp, ChamberTemp: p.ChamberTemp,
 			MinChamberTemp: p.MinChamberTemp, MaxChamberTemp: p.MaxChamberTemp,
 			DryingTemp: p.DryingTemp, DryingTimeMin: p.DryingTime, Tags: y.Tags,
+			MinNozzleDiameter: p.MinNozzleDiameter, HardnessShoreA: p.HardnessShoreA,
+			RALCode:         ralCode(p.ColorRAL),
+			SecondaryColors: secondaryColors(y.SecondaryColors),
+			Certifications:  labels(y.Certifications),
+			URL:             httpsURL(y.URL),
+			Photos:          photos(y.Photos),
 		})
 	default:
 		var y yPackage
@@ -380,4 +399,95 @@ func micrometres(d *float64) *int {
 	n := int(math.Round(um))
 
 	return &n
+}
+
+// The most secondary colours, certifications and photos one material keeps,
+// and the longest address. A custom material takes as many colours and
+// labels, so the two kinds read alike.
+const (
+	maxSecondary = 5
+	maxLabels    = 32
+	maxPhotos    = 16
+	maxURL       = 2048
+	maxRAL       = 32
+)
+
+// secondaryColors keeps the valid colours, at most maxSecondary.
+func secondaryColors(in []yColour) []string {
+	var out []string
+	for _, c := range in {
+		if colour.Valid(c.ColorRGBA) && len(out) < maxSecondary {
+			out = append(out, c.ColorRGBA)
+		}
+	}
+	return out
+}
+
+// labels keeps the lower_snake identifiers, at most maxLabels. A label holds
+// no comma, so the store joins a list with commas.
+func labels(in []string) []string {
+	var out []string
+	for _, l := range in {
+		if isLabel(l) && len(out) < maxLabels {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func isLabel(s string) bool {
+	if s == "" || len(s) > 64 {
+		return false
+	}
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+// ralCode keeps a RAL code of letters, digits, spaces and hyphens, such as
+// "9005" or "RAL 9005", and drops anything else.
+func ralCode(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > maxRAL {
+		return ""
+	}
+	for _, r := range s {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != ' ' && r != '-' {
+			return ""
+		}
+	}
+	return s
+}
+
+// httpsURL keeps an absolute https address without a user, and drops
+// anything else: a page draws the address as a link.
+func httpsURL(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > maxURL {
+		return ""
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.String()
+}
+
+// photos keeps the pictures with an https address, in the catalogue's order.
+// A type that is not a label reads as unspecified.
+func photos(in []Photo) []Photo {
+	var out []Photo
+	for _, p := range in {
+		if u := httpsURL(p.URL); u != "" && len(out) < maxPhotos {
+			kind := p.Type
+			if !isLabel(kind) {
+				kind = "unspecified"
+			}
+			out = append(out, Photo{URL: u, Type: kind})
+		}
+	}
+	return out
 }

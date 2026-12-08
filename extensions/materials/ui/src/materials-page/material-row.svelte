@@ -28,7 +28,7 @@
     Toggle,
   } from '@prusa/connect-ui/primitives';
 
-  import type { Row } from '../api';
+  import { photoUrl, type Row } from '../api';
   import { heldHost } from '../host';
   import { heldList } from '../list.svelte';
   import TapTooltip from '../tap-tooltip.svelte';
@@ -52,6 +52,7 @@
   );
   const host = heldHost();
   const t = host.t;
+  const photo = $derived(row.photo ? photoUrl(host, row.uuid) : undefined);
 
   // A card's own field name, hidden once the header row is back.
   const NAME = 'text-xs font-medium text-muted-foreground @md:hidden';
@@ -69,9 +70,12 @@
 >
   <TableCell class={CELL}>
     <span class={NAME}>{t('materials.column.colour')}</span>
+    <!-- A swatch with a photo is a preview trigger, so it sits above the
+         row's link to take the hover and its own tab stop. -->
     <MaterialSwatch
-      class="size-6"
+      class={['size-6', photo && ABOVE_ROW_LINK]}
       material={{ name: row.name, colorRgba: row.color_rgba }}
+      {photo}
     />
   </TableCell>
 

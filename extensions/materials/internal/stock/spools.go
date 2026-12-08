@@ -66,6 +66,11 @@ type Spool struct {
 	ArchiveReasonNote string     `json:"archive_reason_note,omitempty"`
 	// Tool is the printer tool the spool is on, nil for none.
 	Tool *ToolRef `json:"tool"`
+	// Photo is true when GET /materials/{material_uuid}/photo answers a
+	// picture of the spool's material, and URL is the material's page at its
+	// maker. Both come from the catalogue material the spool is of.
+	Photo bool   `json:"photo"`
+	URL   string `json:"url,omitempty"`
 }
 
 // ToolRef names one printer tool.
@@ -96,12 +101,13 @@ const spoolColumns = `s.id, s.uuid, s.source, s.material_uuid, s.material_source
 	s.color_rgba, s.density, s.diameter_um, s.package_uuid, s.full_weight_g, s.empty_weight_g, s.length_mm,
 	s.remaining_weight_g, s.condition, s.location_id, COALESCE(l.name, ''), s.notes, s.created_by, s.created_at,
 	s.updated_at, s.archived_at, COALESCE(s.archive_reason, ''), COALESCE(s.archive_reason_note, ''),
-	a.device_id, a.tool_id`
+	a.device_id, a.tool_id, COALESCE(m.photo_url, '') <> '', COALESCE(m.url, '')`
 
 // spoolsFrom is the spools with the name of the location each is kept at and
 // the tool each is on.
 const spoolsFrom = `spools s LEFT JOIN locations l ON l.id = s.location_id
-	LEFT JOIN assignments a ON a.spool_id = s.id`
+	LEFT JOIN assignments a ON a.spool_id = s.id
+	LEFT JOIN materials m ON m.uuid = s.material_uuid`
 
 func scanSpool(row interface{ Scan(...any) error }) (Spool, error) {
 	var (
@@ -141,6 +147,8 @@ func scanSpool(row interface{ Scan(...any) error }) (Spool, error) {
 		&sp.ArchiveReasonNote,
 		&device,
 		&tool,
+		&sp.Photo,
+		&sp.URL,
 	)
 	if err != nil {
 		return sp, err

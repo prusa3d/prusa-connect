@@ -164,6 +164,17 @@ export interface MaterialsService {
   merge(id: number, into: number, signal?: AbortSignal): Promise<Spool>;
 }
 
+/** Where the host mounts this module's routes. */
+const MOUNT = '/api/v1/modules/com.github.aux.prusa3d.materials';
+
+/**
+ * The address of a material's photo on this server, for an `img`. An `img`
+ * sends the session cookie, which is what the host's door reads for a page it
+ * serves.
+ */
+export const photoUrl = (host: ModuleHost, uuid: string): string =>
+  `${host.client.url}${MOUNT}/materials/${encodeURIComponent(uuid)}/photo`;
+
 /** The module's routes, bound onto the client the host handed this module. */
 export const materialsOn = (host: ModuleHost): MaterialsService => {
   const routes = bind(host.client);

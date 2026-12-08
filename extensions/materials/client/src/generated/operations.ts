@@ -18,6 +18,7 @@ export const operationTable = {
   "download-catalogue": { id: "download-catalogue", method: "POST", path: "/api/v1/modules/com.github.aux.prusa3d.materials/catalogue/download", response: "json", anonymous: false },
   "get-list-filters": { id: "get-list-filters", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.materials/list-filters", response: "json", anonymous: false },
   "get-material": { id: "get-material", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.materials/materials/{uuid}", response: "json", anonymous: false },
+  "get-material-photo": { id: "get-material-photo", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.materials/materials/{uuid}/photo", response: "raw", anonymous: false },
   "keep-list-filters": { id: "keep-list-filters", method: "PUT", path: "/api/v1/modules/com.github.aux.prusa3d.materials/list-filters", body: "application/json", response: "none", anonymous: false },
   "list-brands": { id: "list-brands", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.materials/catalogue/brands", response: "json", anonymous: false },
   "list-locations": { id: "list-locations", method: "GET", path: "/api/v1/modules/com.github.aux.prusa3d.materials/locations", response: "json", anonymous: false },
@@ -181,6 +182,18 @@ export interface Operations {
     },
     signal?: AbortSignal,
   ): Promise<operations["get-material"]["responses"][200]["content"]["application/json"]>;
+
+  /**
+   * GET /api/v1/modules/com.github.aux.prusa3d.materials/materials/{uuid}/photo
+   *
+   * A material's photo
+   */
+  getMaterialPhoto(
+    request: {
+      path: operations["get-material-photo"]["parameters"]["path"];
+    },
+    signal?: AbortSignal,
+  ): Promise<Response>;
 
   /**
    * PUT /api/v1/modules/com.github.aux.prusa3d.materials/list-filters
@@ -424,6 +437,7 @@ export function bindOperations(transport: Transport): Operations {
     downloadCatalogue: (request = {}, signal) => transport.call(operationTable["download-catalogue"], request, signal),
     getListFilters: (request = {}, signal) => transport.call(operationTable["get-list-filters"], request, signal),
     getMaterial: (request, signal) => transport.call(operationTable["get-material"], request, signal),
+    getMaterialPhoto: (request, signal) => transport.call(operationTable["get-material-photo"], request, signal),
     keepListFilters: (request, signal) => transport.call(operationTable["keep-list-filters"], request, signal),
     listBrands: (request = {}, signal) => transport.call(operationTable["list-brands"], request, signal),
     listLocations: (request = {}, signal) => transport.call(operationTable["list-locations"], request, signal),
