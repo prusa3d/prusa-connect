@@ -415,6 +415,10 @@ func serveOver(
 	// same tables and re-binds through the same fleet.
 	admissions := newRegistrations(built.admissions, fleet)
 
+	// A printer paired at its own screen is approved through the same surface.
+	pairings := newPrinterPairings(admissions, built.admissions, logger, opts, core.Frontend)
+	defer pairings.Close()
+
 	// The origins the registration events are published on. Without this a
 	// subscriber holding admit_device would be offered no connector to watch,
 	// and the three frames would reach nobody.
@@ -438,11 +442,7 @@ func serveOver(
 	// one confinement rule.
 	// A module that reads a file type for the core reads that one file
 	// through a handle the host makes per call.
-	handles := newFileHandles()
-	storageReader := storagePlane{
-		graph: graph, stores: stores{host: supervision.host}, previews: previews, incoming: incoming,
-		analysis: newFileAnalysis(supervision.host, handles, analysisBytes),
-	}
+	storageReader, handles := newStoragePlane(graph, supervision.host, previews, incoming, analysisBytes)
 
 	supervision.storages.bind(storageReader)
 	supervision.storages.bindHandles(stores{host: supervision.host}, handles)
@@ -717,6 +717,7 @@ func serveOver(
 			built.admissions,
 		),
 		Registrations:    admissions,
+		PrinterPairings:  printerPairings{service: pairings},
 		PrinterAuthority: printerAuthority(core.Frontend, opts.ConfigPath),
 		DeviceStates:     states,
 		// A module's own HTTP surface, under /api/v1/modules/<namespace>/, and

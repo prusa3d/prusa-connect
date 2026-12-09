@@ -24,6 +24,11 @@ regexes = [
   '''^prusaslicer2-connector-gate$''',
   # the demo password of extensions/prusaslicer3-connector/scripts/check.sh
   '''^prusaslicer3-connector-gate$''',
+  # the PrusaPair1 test vector the firmware ships, in
+  # internal/connector/printerpairing/testdata/vector.json
+  '''^9354af821aad58360a48b7511f03a8e5b80bcdc68e7f54dc54c599dd12881882$''',
+  '''^057ec6d47beb17c1760a543ac43a49cb9c536cacd6ebe49408adfca6e3a76612$''',
+  '''^6cb714348df166485c634909b4f6b895c302b16bb776870228884b05f9d83d29$''',
 ]
 
 [[allowlists]]

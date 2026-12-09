@@ -1,0 +1,41 @@
+{
+  "client_private": "1112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30",
+  "client_public": "044c6336e3b8b3de771b613a1c7a1734834cd69c1a4f5ffecb240c63bc0ddb1574f6896c5d14ca44e0037791c2300333259a71b901e5258575d107e5b8ac48b424",
+  "printer_private": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f60",
+  "printer_public": "04261efbd3550cf068ef013ed7366ba32f5d6fe557b4b2abce8ade58cba168a55e1788a0b29a56a6abec4084c0c96bd3dcbca6b507f35dbea9e985708479d8bdc9",
+  "shared": "55e0a28f75d9a16f7ebabfe12e064fd355397bc5552bb785266248fcd62ea9f8",
+  "n_c": "808182838485868788898a8b8c8d8e8f",
+  "n_p": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+  "commit": "484025f0778054f732c7fe85d8dcb74c7e199d78164048b7d74291b993aa65db",
+  "context": {
+    "client": "Prusa Connect",
+    "name": "Local Connect",
+    "host": "192.168.1.5",
+    "port": 8443,
+    "tls": true,
+    "ca": "6429c68fba8f34894b88faa4dd2a742b81190f1b4735003ca80e65390950081e"
+  },
+  "ca_der": "303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f90919293",
+  "transcript": "f652ec630e92da8de47da7d0a3e49b60b14723086e9a0fe6428c306ac19739c3",
+  "code": "629603",
+  "box_key": "9354af821aad58360a48b7511f03a8e5b80bcdc68e7f54dc54c599dd12881882",
+  "connect_key": "057ec6d47beb17c1760a543ac43a49cb9c536cacd6ebe49408adfca6e3a76612",
+  "connect_proof_for_fingerprint_FP123": "2a409441f04bc638700921ff74358b3cfcaabfbdc53bba265d16ea76acdc109d",
+  "id": "00112233445566778899aabbccddeeff",
+  "iv": "c0c1c2c3c4c5c6c7c8c9cacb",
+  "plaintext": "{\"user\":\"maker\",\"password\":\"abcdefghij\"}",
+  "box": "cb98f3f04786a2f02d13d8cbd7acdbb0c18651cb79c113bd4857005f9ea5c711f85e90835c2310c695e92b7ba26a768f8f2e4c4173a93138",
+  "prusalink": {
+    "context": {
+      "client": "PrusaLink",
+      "name": "Laptop",
+      "host": "",
+      "port": 0,
+      "tls": false
+    },
+    "transcript": "b0c9c0f0e3350ab53f6931db4621df2d66e61915b3ce699a544a007749d555b8",
+    "code": "012144",
+    "box_key": "6cb714348df166485c634909b4f6b895c302b16bb776870228884b05f9d83d29",
+    "box": "c2b324d003c6559c152c184c3ad87db02de1b307f98666a80946ec21486bfe9a44d1b5401495d366e4c4b04c3fb082cd3037a32ffac25b5b"
+  }
+}
