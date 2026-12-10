@@ -15,9 +15,23 @@
 // A class, because it is state the whole page shares (svelte-5.md). The
 // browser comes in through the constructor, which is what lets a test drive
 // it without one.
-import { searchOf, type Spot, spotOf, TOP } from './navigation-query';
+import {
+  searchOf,
+  type Spot,
+  spotOf,
+  TABS,
+  type Tab,
+  TOP,
+} from './navigation-query';
 
-export { type Spot, TABS, TOP } from './navigation-query';
+export {
+  searchOf,
+  type Spot,
+  TABS,
+  tabOf,
+  type Tab,
+  TOP,
+} from './navigation-query';
 
 /** What the store needs of the browser. `window` is one. */
 export interface Address {
@@ -111,9 +125,12 @@ export class Navigation {
     this.go({ ...TOP, folder, part });
   }
 
-  /** Opens one tab of the part, keeping the place under it. */
-  openTab(tab: string): void {
-    this.go({ ...this.#spot, tab });
+  /**
+   * Opens one tab of the part, keeping the place under it. No tab, and the
+   * default tab, write no tab: the default stays out of the address.
+   */
+  openTab(tab: '' | Tab): void {
+    this.go({ ...this.#spot, tab: tab === TABS[0] ? '' : tab });
   }
 
   /** Opens a folder, closing any part and any search. */

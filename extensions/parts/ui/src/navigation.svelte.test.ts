@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { searchOf, spotOf, TOP } from './navigation-query';
+import { searchOf, type Spot, spotOf, TOP } from './navigation-query';
 import { type Address, Navigation } from './navigation.svelte';
 
 /** A browser with an address bar, a history and an event target, and nothing else. */
@@ -47,7 +47,7 @@ const fakeBrowser = (pathname = '/m/ns/parts', search = '') => {
 
 describe('the place in the address', () => {
   it('reads every field it writes', () => {
-    const spot = {
+    const spot: Spot = {
       folder: 4,
       part: 12,
       q: 'hook',
@@ -117,6 +117,12 @@ describe('Navigation', () => {
       '/m/ns/parts?folder=4&part=12&tab=versions',
     ]);
     expect(navigation.spot.tab).toBe('versions');
+
+    // Back to the default tab writes no tab: the default stays out of the
+    // address, as everywhere else in it.
+    navigation.openTab('overview');
+    expect(browser.pushed.at(-1)).toBe('/m/ns/parts?folder=4&part=12');
+    expect(navigation.spot.tab).toBe('');
 
     // The back button to an address without a tab shows the first tab again.
     browser.back('/m/ns/parts?folder=4&part=12');

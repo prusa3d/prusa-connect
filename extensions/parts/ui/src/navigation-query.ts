@@ -5,6 +5,9 @@
 /** The tabs an open part has, in their order. The first is the default. */
 export const TABS = ['overview', 'files', 'versions', 'comments'] as const;
 
+/** The id of one of them. The part's own tab strip names its tabs by it. */
+export type Tab = (typeof TABS)[number];
+
 /** One place in the catalogue. */
 export interface Spot {
   /** The folder on screen, and 0 for the top of the tree. */
@@ -16,7 +19,7 @@ export interface Spot {
   /** The tag the listing is narrowed to. Empty is no tag. */
   readonly tag: string;
   /** The open tab of the part. Empty is the default tab, and stays out of the query. */
-  readonly tab: string;
+  readonly tab: '' | Tab;
 }
 
 /** The top of the tree, with nothing open. */
@@ -38,12 +41,12 @@ const counted = (written: string | null): number | undefined => {
   return Number(written);
 };
 
-/** The open tab of a part. Anything else is no tab, which is the default. */
-const tabbed = (written: string | null): string => {
-  const name = written ?? '';
+/** The tab an id names. An id the module does not know is no tab, the default. */
+export const tabOf = (id: string): '' | Tab =>
+  TABS.find((name) => name === id) ?? '';
 
-  return (TABS as readonly string[]).includes(name) ? name : '';
-};
+/** The open tab of a part. Anything else is no tab, which is the default. */
+const tabbed = (written: string | null): '' | Tab => tabOf(written ?? '');
 
 /** Reads one place out of a query string. Anything it cannot read is left out. */
 export const spotOf = (search: string): Spot => {

@@ -44,7 +44,7 @@
   import type { PrintRequest } from '@prusa/connect-ui/domain';
 
   import { faultText } from '../faults';
-  import { TABS, TOP } from '../navigation.svelte';
+  import { TABS, tabOf, TOP } from '../navigation.svelte';
   import { fileThumbnail, isPrintable, pictureUrl } from '../presentation';
   import type { PartFile } from '../parts';
   import { heldSession } from '../session';
@@ -212,7 +212,7 @@
             {tabs}
             active={tab}
             onChange={(next: string) => {
-              navigation.openTab(next);
+              navigation.openTab(tabOf(next));
             }}
           />
         {/if}
