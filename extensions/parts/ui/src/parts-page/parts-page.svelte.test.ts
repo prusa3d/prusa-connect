@@ -1029,3 +1029,52 @@ describe('the file links of a part', () => {
     expect(icon.elements()[0]?.getAttribute('download')).toBe('hook.bgcode');
   });
 });
+
+describe('the open tab of a part', () => {
+  it('opens on the tab the address names', async () => {
+    window.history.replaceState(null, '', `${window.location.pathname}?part=5`);
+    await open({
+      routes: {
+        [`GET ${MOUNT}/parts/5`]: {
+          status: 200,
+          body: { part: HOOK, principal: 'user:demo' },
+        },
+      },
+    });
+    await expect
+      .element(page.getByRole('heading', { level: 1, name: 'Bike hook' }))
+      .toBeVisible();
+
+    // Overwrite the tab as if the person had opened it, then reload the place.
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}?part=5&tab=versions`,
+    );
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    await expect.element(page.getByTestId('version')).toBeVisible();
+  });
+
+  it('writes a tab a person opens into the address, keeping the part', async () => {
+    window.history.replaceState(null, '', `${window.location.pathname}?part=5`);
+    await open({
+      routes: {
+        [`GET ${MOUNT}/parts/5`]: {
+          status: 200,
+          body: { part: HOOK, principal: 'user:demo' },
+        },
+      },
+    });
+    await expect
+      .element(page.getByRole('heading', { level: 1, name: 'Bike hook' }))
+      .toBeVisible();
+
+    await userEvent.click(page.getByRole('tab', { name: /Versions/ }));
+    await expect
+      .element(page.getByTestId('version'))
+      .toBeVisible(); /* the tab shows */
+
+    // The tab is now part of the address, beside the part.
+    expect(window.location.search).toBe('?part=5&tab=versions');
+  });
+});
