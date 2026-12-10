@@ -2108,6 +2108,7 @@
           "connected",
           "can_be_ready",
           "free",
+          "declares",
           "ready"
         ],
         "properties": {
@@ -2138,6 +2139,10 @@
           "ready": {
             "type": "boolean",
             "description": "A person told the printer its bed is clear."
+          },
+          "declares": {
+            "type": "boolean",
+            "description": "The connector told the server what its states take. When it did not, nothing here says a job is absent, only that it may be."
           },
           "paused": {
             "type": "boolean",

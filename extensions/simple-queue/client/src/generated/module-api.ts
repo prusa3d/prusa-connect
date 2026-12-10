@@ -207,6 +207,8 @@ export interface components {
             free: boolean;
             /** @description A person told the printer its bed is clear. */
             ready: boolean;
+            /** @description The connector told the server what its states take. When it did not, nothing here says a job is absent, only that it may be. */
+            declares: boolean;
             /** @description The printer has a print paused: it takes the command that resumes one. */
             paused?: boolean;
         };

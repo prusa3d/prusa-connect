@@ -311,20 +311,19 @@ func currentOf(job deviceapi.Job) *Current {
 	}
 }
 
-// mayHaveCurrent reports whether the printer state can mean that a job is
-// still on the bed. It deliberately does not use Free: an offline printer is
-// not a printer with a current job, and a connector may omit accepted verbs.
+// mayHaveCurrent reports whether the printer can mean that a job is still on
+// the bed. The queue reads no state by its name: a state is one connector's
+// word. The read is driven by what the printer declares. A connected
+// printer that does not take a print now, or one that declares no accepted
+// verbs, can hold a job nobody can tell from the state name. A connected,
+// declared printer that takes a print can be told to print one, so it is not
+// asked about.
 func mayHaveCurrent(printer runner.Printer) bool {
 	if !printer.Connected {
 		return false
 	}
 
-	switch printer.State {
-	case "PRINTING", "PAUSED", "ATTENTION", "BUSY":
-		return true
-	default:
-		return false
-	}
+	return !printer.Free || !printer.Declares
 }
 
 // answerQueue answers a printer's queue after a change. A change that was

@@ -191,7 +191,6 @@ export const planOf = (queue: Queue, now: number): Plan | undefined => {
   };
 };
 
-/** The queue entry shape needed to draw a print the queue did not start. */
 const currentStart = (
   current: Current,
   fallback: number,
@@ -204,7 +203,8 @@ const currentStart = (
     : fallback;
 };
 
-const currentEntry = (current: Current): Entry => ({
+/** The queue entry shape needed to draw a print the queue did not start. */
+export const currentEntry = (current: Current): Entry => ({
   id: current.id,
   storage: '',
   path: current.path,

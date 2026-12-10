@@ -8,9 +8,9 @@
   import { Progress, Tile } from '@prusa/connect-ui/primitives';
   import CircleAlertIcon from '@lucide/svelte/icons/circle-alert';
 
-  import type { Current, Entry, Queue, Translate } from '../../api';
+  import type { Entry, Queue, Translate } from '../../api';
   import { activeOf, waitingOf } from '../../queue-text';
-  import type { Slot } from '../../timeline';
+  import { currentEntry, type Slot } from '../../timeline';
   import { EntryThumbnail } from '../entry-thumbnail';
   import { EntryTimes } from '../entry-times';
 
@@ -34,17 +34,6 @@
     onMove?: ((entry: string, position: number) => void) | undefined;
   } = $props();
 
-  const entryOfCurrent = (current: Current): Entry => ({
-    id: current.id,
-    storage: '',
-    path: current.path,
-    name: current.name,
-    added_by: '',
-    added_at: current.started_at,
-    state: 'printing',
-    changed_at: current.started_at,
-  });
-
   const active = $derived(activeOf(queue));
   const waiting = $derived(waitingOf(queue));
   const ownsCurrent = $derived(
@@ -52,7 +41,7 @@
   );
   const displayActive = $derived.by(() => {
     const current = queue.current;
-    if (current !== undefined && !ownsCurrent) return entryOfCurrent(current);
+    if (current !== undefined && !ownsCurrent) return currentEntry(current);
 
     return active;
   });

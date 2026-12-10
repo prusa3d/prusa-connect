@@ -417,6 +417,9 @@ type Printer struct {
 	CanBeReady bool `json:"can_be_ready"`
 	// Free says the printer takes a print now.
 	Free bool `json:"free"`
+	// Declares says the connector told the server what its states take. When
+	// it did not, nothing here can say a job is absent, only that it may be.
+	Declares bool `json:"declares"`
 	// Ready says a person told the printer its bed is clear.
 	Ready bool `json:"ready"`
 	// Paused says the printer takes the verb that resumes a print.
@@ -490,6 +493,7 @@ func printerOf(device deviceapi.Device) Printer {
 		Connected:  device.Connected,
 		CanBeReady: slices.Contains(device.Capabilities, VerbSetReady),
 		Free:       free,
+		Declares:   device.Accepts != nil,
 		Ready:      device.Ready,
 		Paused:     slices.Contains(device.Accepts, VerbResumePrint),
 	}
