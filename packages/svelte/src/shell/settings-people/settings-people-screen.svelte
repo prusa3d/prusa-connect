@@ -50,10 +50,23 @@
     subject,
     store = browserStore(),
     personHref,
+    provider,
   }: SettingsPeopleScreenProps = $props();
 
+  // With a sign-in provider, adding, removing and passwords are its own.
+  const local = $derived(provider === undefined);
+
   const FIELDS: ListField[] = [
-    { id: 'person', label: t('settingsPeople.username'), required: true },
+    {
+      id: 'person',
+      // A getter, so the label follows the provider prop rather than its first value.
+      get label() {
+        return provider === undefined
+          ? t('settingsPeople.username')
+          : t('settingsPeople.provider.username');
+      },
+      required: true,
+    },
     { id: 'name', label: t('settingsPeople.name') },
     { id: 'role', label: t('settingsPeople.role') },
     { id: 'added', label: t('settingsPeople.added') },
@@ -166,7 +179,7 @@
         <h2 class="contents">{t('settingsPeople.title')}</h2>
       </CardTitle>
 
-      {#if !isEmpty && unread === undefined}
+      {#if local && !isEmpty && unread === undefined}
         <CardAction>
           {@render addButton()}
         </CardAction>
@@ -182,6 +195,13 @@
           heading={unread.title}
           headingLevel="h3"
           description={unread.detail}
+        />
+      {:else if isEmpty && provider !== undefined}
+        <EmptyState
+          icon={UsersIcon}
+          heading={t('settingsPeople.provider.empty.heading')}
+          headingLevel="h3"
+          description={t('settingsPeople.provider.empty.note', { provider })}
         />
       {:else if isEmpty}
         <EmptyState
@@ -223,13 +243,18 @@
             busy={people.writing}
             {shows}
             onRoleChange={changeRole}
-            onPassword={(row: PersonRow) => {
-              resetting = row;
-            }}
-            onRemove={(row: PersonRow) => {
-              removing = row;
-            }}
+            onPassword={local
+              ? (row: PersonRow) => {
+                  resetting = row;
+                }
+              : undefined}
+            onRemove={local
+              ? (row: PersonRow) => {
+                  removing = row;
+                }
+              : undefined}
             {personHref}
+            {provider}
           />
 
           {#if listing.pager}

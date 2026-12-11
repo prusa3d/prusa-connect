@@ -1313,7 +1313,7 @@ export interface Operations {
   /**
    * GET /api/v1/auth/accounts
    *
-   * List the local accounts
+   * List the people on this server
    */
   listAccounts(
     request?: Record<string, never>,

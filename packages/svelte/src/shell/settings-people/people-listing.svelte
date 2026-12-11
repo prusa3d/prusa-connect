@@ -46,6 +46,7 @@
     onPassword,
     onRemove,
     personHref,
+    provider,
   }: {
     rows: readonly PersonRow[];
     listing: ListingState<PersonRow>;
@@ -56,10 +57,14 @@
     busy: boolean;
     shows: (field: PeopleFieldId) => boolean;
     onRoleChange: (row: PersonRow, role: string) => void;
-    onPassword: (row: PersonRow) => void;
-    onRemove: (row: PersonRow) => void;
+    /** Absent, the row offers no password: the sign-in provider holds it. */
+    onPassword?: ((row: PersonRow) => void) | undefined;
+    /** Absent, the row offers no removal: the sign-in provider does that. */
+    onRemove?: ((row: PersonRow) => void) | undefined;
     /** Where one person's page is. Absent, a row opens nothing. */
     personHref?: ((id: string) => string) | undefined;
+    /** The sign-in provider's name. Set, the rows are who signed in there. */
+    provider?: string | undefined;
   } = $props();
 
   const options = $derived(
@@ -140,26 +145,30 @@
         {/snippet}
       </DropdownMenuItem>
     {/if}
-    <DropdownMenuItem
-      disabled={busy}
-      onSelect={() => {
-        onPassword(row);
-      }}
-    >
-      <KeyRoundIcon aria-hidden="true" />
-      {t('settingsPeople.password')}
-    </DropdownMenuItem>
-    <!-- Kept and disabled rather than dropped. -->
-    <DropdownMenuItem
-      variant="destructive"
-      disabled={busy || locked(row)}
-      onSelect={() => {
-        onRemove(row);
-      }}
-    >
-      <Trash2Icon aria-hidden="true" />
-      {t('settingsPeople.remove')}
-    </DropdownMenuItem>
+    {#if onPassword !== undefined}
+      <DropdownMenuItem
+        disabled={busy}
+        onSelect={() => {
+          onPassword(row);
+        }}
+      >
+        <KeyRoundIcon aria-hidden="true" />
+        {t('settingsPeople.password')}
+      </DropdownMenuItem>
+    {/if}
+    {#if onRemove !== undefined}
+      <!-- Kept and disabled rather than dropped. -->
+      <DropdownMenuItem
+        variant="destructive"
+        disabled={busy || locked(row)}
+        onSelect={() => {
+          onRemove(row);
+        }}
+      >
+        <Trash2Icon aria-hidden="true" />
+        {t('settingsPeople.remove')}
+      </DropdownMenuItem>
+    {/if}
   </RowActions>
 {/snippet}
 
@@ -175,10 +184,19 @@
 
 {#snippet table()}
   <Table>
-    <TableCaption class="sr-only">{t('settingsPeople.caption')}</TableCaption>
+    <TableCaption class="sr-only"
+      >{provider === undefined
+        ? t('settingsPeople.caption')
+        : t('settingsPeople.provider.caption', { provider })}</TableCaption
+    >
     <TableHeader>
       <TableRow>
-        {@render sortHead('person', t('settingsPeople.username'))}
+        {@render sortHead(
+          'person',
+          provider === undefined
+            ? t('settingsPeople.username')
+            : t('settingsPeople.provider.username'),
+        )}
         {#if shows('name')}{@render sortHead(
             'name',
             t('settingsPeople.name'),
