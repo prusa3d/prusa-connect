@@ -298,6 +298,9 @@ type Files interface {
 	// Move publishes a file of the module's print folder under params.Path
 	// and then deletes it from the folder.
 	Move(ctx context.Context, params MoveParams) (Written, error)
+	// Delete removes the files params.Paths names, and refuses a folder or a
+	// link before it removes anything.
+	Delete(ctx context.Context, params DeleteParams) (struct{}, error)
 }
 
 // Caller is the part of a wirerpc session this contract needs.
@@ -418,6 +421,8 @@ func sentinelFor(code int) error {
 		return ErrDenied
 	case CodeShortWrite:
 		return ErrShortWrite
+	case CodeDeletePartial:
+		return ErrDeletePartial
 	}
 
 	return nil
@@ -436,6 +441,7 @@ func refusal(err error) error {
 	}{
 		{CodeDenied, ErrDenied},
 		{CodeShortWrite, ErrShortWrite},
+		{CodeDeletePartial, ErrDeletePartial},
 		{CodeInvalidPath, ErrInvalidPath},
 		{CodeInvalidRange, ErrInvalidRange},
 		{CodeUnreadable, ErrUnreadable},
@@ -460,12 +466,13 @@ func Handlers(files Files) wirerpc.Methods {
 	}
 
 	return wirerpc.Methods{
-		MethodStat:  handle(MethodStat, files.Stat),
-		MethodRead:  handle(MethodRead, files.Read),
-		MethodList:  handle(MethodList, files.List),
-		MethodFetch: fetchHandler(files),
-		MethodWrite: writeHandler(files),
-		MethodMove:  handle(MethodMove, files.Move),
+		MethodStat:   handle(MethodStat, files.Stat),
+		MethodRead:   handle(MethodRead, files.Read),
+		MethodList:   handle(MethodList, files.List),
+		MethodFetch:  fetchHandler(files),
+		MethodWrite:  writeHandler(files),
+		MethodMove:   handle(MethodMove, files.Move),
+		MethodDelete: handle(MethodDelete, files.Delete),
 	}
 }
 

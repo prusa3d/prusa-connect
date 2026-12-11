@@ -16,17 +16,18 @@ import (
 // filesFake is the host side under test. It records what it was asked and
 // answers what the case wants.
 type filesFake struct {
-	info     storageapi.FileInfo
-	chunk    storageapi.Chunk
-	listing  storageapi.Listing
-	err      error
-	sawStat  storageapi.StatParams
-	sawRead  storageapi.ReadParams
-	sawList  storageapi.ListParams
-	sawMove  storageapi.MoveParams
-	moved    storageapi.Written
-	statCall int
-	readCall int
+	info      storageapi.FileInfo
+	chunk     storageapi.Chunk
+	listing   storageapi.Listing
+	err       error
+	sawStat   storageapi.StatParams
+	sawRead   storageapi.ReadParams
+	sawList   storageapi.ListParams
+	sawMove   storageapi.MoveParams
+	sawDelete storageapi.DeleteParams
+	moved     storageapi.Written
+	statCall  int
+	readCall  int
 }
 
 func (f *filesFake) Stat(
@@ -80,6 +81,12 @@ func (f *filesFake) Move(_ context.Context, params storageapi.MoveParams) (stora
 	f.sawMove = params
 
 	return f.moved, f.err
+}
+
+func (f *filesFake) Delete(_ context.Context, params storageapi.DeleteParams) (struct{}, error) {
+	f.sawDelete = params
+
+	return struct{}{}, f.err
 }
 
 // answer installs the method set over one fake and runs one call through it,
@@ -387,5 +394,65 @@ func TestAMoveCrossesTheWireAndIsHeldToTheBounds(t *testing.T) {
 		if refusal := over.Validate(); !errors.Is(refusal, want) {
 			t.Fatalf("the client held the move to be %v, want %v", refusal, want)
 		}
+	}
+}
+
+// A delete crosses as it was written. One naming no path, too many paths, or
+// an empty path is refused before the host's storages, and a batch the host
+// left partly in place crosses as ErrDeletePartial.
+func TestADeleteCrossesTheWireAndIsHeldToTheBounds(t *testing.T) {
+	t.Parallel()
+
+	files := &filesFake{}
+	params := storageapi.DeleteParams{Storage: "bench", Paths: []string{"camera/a.jpg", "camera/b.jpg"}}
+
+	if _, err := answer(t, files, storageapi.MethodDelete, params); err != nil ||
+		!reflect.DeepEqual(files.sawDelete, params) {
+		t.Fatalf("the delete answered %v and the host saw %+v", err, files.sawDelete)
+	}
+
+	refused := map[string]struct {
+		params storageapi.DeleteParams
+		want   error
+		code   int
+	}{
+		"no path": {storageapi.DeleteParams{Storage: "bench"}, storageapi.ErrNoFile, storageapi.CodeNoFile},
+		"too many": {
+			storageapi.DeleteParams{Storage: "bench", Paths: make([]string, storageapi.MaxDeletePaths+1)},
+			storageapi.ErrInvalidPath, storageapi.CodeInvalidPath,
+		},
+		"one empty": {
+			storageapi.DeleteParams{Storage: "bench", Paths: []string{"camera/a.jpg", ""}},
+			storageapi.ErrNoFile, storageapi.CodeNoFile,
+		},
+	}
+
+	for name, over := range refused {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if refusal := over.params.Validate(); !errors.Is(refusal, over.want) {
+				t.Fatalf("the client held the delete to be %v, want %v", refusal, over.want)
+			}
+
+			// A peer that is not this client sends the batch anyway.
+			host := &filesFake{}
+
+			_, err := answer(t, host, storageapi.MethodDelete, over.params)
+
+			var coded *wirerpc.Error
+			if !errors.As(err, &coded) || coded.Code != over.code || host.sawDelete.Paths != nil {
+				t.Fatalf("the host answered %v and saw %+v, want code %d and no call", err, host.sawDelete, over.code)
+			}
+		})
+	}
+
+	partial := &filesFake{err: storageapi.ErrDeletePartial}
+
+	_, err := answer(t, partial, storageapi.MethodDelete, params)
+
+	var coded *wirerpc.Error
+	if !errors.As(err, &coded) || coded.Code != storageapi.CodeDeletePartial {
+		t.Fatalf("a partial delete crossed as %v, want code %d", err, storageapi.CodeDeletePartial)
 	}
 }

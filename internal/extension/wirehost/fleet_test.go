@@ -270,6 +270,10 @@ func (storageFake) Move(context.Context, storageapi.MoveParams) (storageapi.Writ
 	return storageapi.Written{}, storageapi.ErrDenied
 }
 
+func (storageFake) Delete(context.Context, storageapi.DeleteParams) (struct{}, error) {
+	return struct{}{}, storageapi.ErrDenied
+}
+
 func (f *fleetFake) Read(_ context.Context, p storageapi.ReadParams) (storageapi.Chunk, error) {
 	if err := f.note(storageapi.MethodRead, p.Principal); err != nil {
 		return storageapi.Chunk{}, fmt.Errorf("%w: %s is not a principal this host handed the module",

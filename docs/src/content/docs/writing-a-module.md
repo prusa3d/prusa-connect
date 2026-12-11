@@ -1741,6 +1741,32 @@ It takes `write_storage` on the storage kind, which is what the HTTP upload take
 
 A file is at most 4 GiB, and an empty file is refused.
 
+## Deleting files from a storage
+
+A module that keeps a storage tidy, such as one that removes old camera
+snapshots, removes files through `storage.delete`. One call names up to 1000
+paths in one storage.
+
+```go
+files := storageapi.NewClient(conn) // conn is the *wirerpc.Conn the module serves on
+
+err := files.Delete(ctx, storageapi.DeleteParams{
+    Storage: "local", Paths: []string{"camera/bed/20261201T090000.000Z.jpg"},
+})
+// errors.Is(err, storageapi.ErrDeletePartial): some files stayed; list the folder and send them again
+```
+
+The call removes files only. A batch where any path names a folder or a link
+is refused with `storageapi.ErrInvalidPath`, which names that path, and nothing
+is removed. A path that names no file counts as removed, so two modules
+cleaning one folder do not fail each other.
+
+It takes `write_storage` on the storage kind, which is what the HTTP delete
+takes, and `read_storage`, because telling a file from a folder is a read. The
+manifest lists both. A delete for a person is decided for that person, under
+the same rule as a write (ADR-20261201-eh3). The module names
+`core-storage.delete: "*"` under `require`.
+
 ## Handing a frame to a camera
 
 Some cameras speak a protocol of their own, such as a cloud camera pointed at

@@ -480,6 +480,17 @@ func (v vouchedStorage) Move(
 	return v.inner.Move(ctx, params)
 }
 
+func (v vouchedStorage) Delete(
+	ctx context.Context, params storageapi.DeleteParams,
+) (struct{}, error) {
+	ctx, err := v.vouch(ctx, params.Principal)
+	if err != nil {
+		return struct{}{}, err
+	}
+
+	return v.inner.Delete(ctx, params)
+}
+
 // vouch is vouchedFleet.vouch with storageapi.ErrDenied as the refusal.
 func (v vouchedStorage) vouch(ctx context.Context, principal string) (context.Context, error) {
 	if principal == "" {
