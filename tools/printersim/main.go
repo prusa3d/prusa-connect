@@ -14,6 +14,7 @@
 //	printersim -models
 //	printersim -url http://localhost:8080 -model MK4 -count 400
 //	printersim -count 4 -cameras=false
+//	printersim -model COREONE -tagged
 package main
 
 import (
@@ -28,6 +29,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/prusa3d/prusa-connect/internal/printer/simulator"
 	"github.com/prusa3d/prusa-connect/tools/camerasim"
@@ -50,6 +53,7 @@ type options struct {
 	duration time.Duration
 	verbose  bool
 	list     bool
+	tagged   bool
 }
 
 func main() {
@@ -132,6 +136,9 @@ func parse() options {
 	flag.DurationVar(&opts.duration, "duration", 0, "stop after this long, zero to run until interrupted")
 	flag.BoolVar(&opts.verbose, "v", false, "log every session and refusal")
 	flag.BoolVar(&opts.list, "models", false, "list the models the capability profiles cover and exit")
+	flag.BoolVar(&opts.tagged, "tagged", false,
+		"report tools in the tree shape of firmware 8 and load a spool with an OpenPrintTag in tool 0, "+
+			"as a printer with an NFC reader does. Needs -model COREONE")
 	flag.Parse()
 
 	return opts
@@ -219,9 +226,16 @@ func build(opts options, log *slog.Logger) ([]*simulator.Printer, error) {
 			PrintingPeriod: opts.printing,
 			JobFrames:      jobFrames(opts.printFor, opts.printing),
 			Logger:         log,
+			ToolTree:       opts.tagged,
 		})
 		if err != nil {
 			return nil, err
+		}
+
+		if opts.tagged {
+			if err = printer.LoadSpool("0", taggedSpool(printer.Serial())); err != nil {
+				return nil, fmt.Errorf("load a tagged spool in %s: %w", printer.Serial(), err)
+			}
 		}
 
 		printers = append(printers, printer)
@@ -267,4 +281,33 @@ func report(printers []*simulator.Printer, failures int) {
 
 	fmt.Fprintf(os.Stdout, "%d printers, %d websocket sessions, %d failures\n",
 		len(printers), sessions, failures)
+}
+
+// The spool -tagged loads: a full kilogram of PLA, 330 m of 1.75 mm filament.
+const (
+	spoolPrintTemp  = 215
+	spoolBedTemp    = 60
+	spoolFullWeight = 1000
+	spoolFullLength = 330000
+)
+
+// taggedSpool is a full spool of orange PLA with an OpenPrintTag. Its instance
+// uuid comes from the serial, so each printer holds its own spool and a
+// restart reads the same one again.
+func taggedSpool(serial string) simulator.Spool {
+	return simulator.Spool{Material: "PLA", Tag: &simulator.Tag{
+		InstanceUUID: uuidOf("spool " + serial),
+		PackageUUID:  uuidOf("package PLA"),
+		MaterialUUID: uuidOf("material PLA"),
+		Color:        "#ff8000",
+		PrintTemp:    spoolPrintTemp,
+		BedTemp:      spoolBedTemp,
+		FullWeight:   spoolFullWeight,
+		FullLength:   spoolFullLength,
+	}}
+}
+
+// uuidOf is a uuid made from a name, the same on every run.
+func uuidOf(name string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("printersim "+name)).String()
 }
