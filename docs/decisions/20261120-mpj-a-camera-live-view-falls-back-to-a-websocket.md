@@ -27,20 +27,24 @@ first try.
 
 ## rules
 
-1. An H.264 live view tries WebRTC first. When the connection is not up five
-   seconds after the answer, the view falls back to the live socket,
-   `GET /api/v1/cameras/{camera}/live`.
-2. Once one view on a page has fallen back, every later view on that page goes
-   to the live socket first. The server's candidates are the same for every
-   camera, so the next view would fail the same way.
+1. An H.264 live view tries WebRTC first. It falls back to the live socket,
+   `GET /api/v1/cameras/{camera}/live`, when the connection is not up five
+   seconds after the answer. It does the same when a connected view draws no
+   picture for ten seconds, and when the connection fails later.
+2. Once one view has missed the five seconds of rule 1, every later view in
+   that browser tab goes to the live socket first, after a reload too. The
+   server's candidates are the same for every camera, so the next view would
+   fail the same way. No other failure is remembered. A browser without
+   WebCodecs keeps to WebRTC.
 3. The live socket carries one picture per binary message: a flag byte, 1 for
    a keyframe, then the access unit in Annex-B framing. The first message is a
    keyframe, and every keyframe carries the parameter sets.
 4. The browser decodes the socket with WebCodecs. A browser without WebCodecs
-   says the view did not start, as a WebRTC view that never connects does. A
-   picture that does not decode costs the pictures up to the next keyframe,
-   not the view. The view ends when five decoders fail in a row with nothing
-   drawn.
+   says the view did not start, as a WebRTC view that never connects does. On
+   a page without HTTPS, where a browser offers no WebCodecs, the words name
+   HTTPS. A picture that does not decode costs the pictures up to the next
+   keyframe, not the view. The view ends when five decoders fail in a row with
+   nothing drawn.
 5. A viewer about a second behind skips to the next keyframe, on the server
    and in the browser.
 6. The live socket opens the camera before the upgrade, so a camera that does
@@ -55,8 +59,10 @@ first try.
 The `cameralive_test.go` tests hold rules 3, 5 and 6 on the server, and
 `TestEveryKeyframeOnTheLiveSocketCarriesTheParameterSets` holds rule 3's
 parameter sets. `TestAViewerThatNeverDialsNeverOpensTheCamera` holds rule 7.
-The `PrinterCamerasPanel` tests hold rules 1 and 2, the `LiveDecoder` tests
-hold rule 4, and the `h264` tests hold the framing the browser reads.
+The `WebrtcSession` tests hold rule 1's two deadlines, the `carriageFirst`
+and `PrinterCamerasPanel` tests hold rule 2, the `LiveDecoder` and
+`PrinterCamerasPanel` tests hold rule 4, and the `h264` tests hold the framing
+the browser reads.
 
 ## rejected
 
@@ -67,3 +73,5 @@ hold rule 4, and the `h264` tests hold the framing the browser reads.
 | a streamed HTTP response | a buffering proxy holds it, and `fetch` gives no message boundaries |
 | a TURN relay | one more server to run, and a tunnel still carries no UDP |
 | opening the camera before the WebRTC answer | a failed attempt holds a stream slot, and its fallback waits behind it |
+| remembering every WebRTC failure | one camera that is down would move every camera to the socket |
+| one deadline from the answer to the first picture | a camera slow to open would read as a server that cannot be reached |

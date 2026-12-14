@@ -22,8 +22,9 @@
     /** What a screen reader says the video is. */
     label: string;
     watch: CameraWatch;
-    /** Called once when the live view could not start. */
-    onFail: () => void;
+    /** Called once when the live view could not start, or stopped.
+     * `unreachable` says the connection never came up in time. */
+    onFail: (unreachable: boolean) => void;
     /** Told whether a moving picture is on screen. */
     onPicture: (showing: boolean) => void;
   } = $props();
@@ -32,6 +33,7 @@
   // The video that played, held apart from the binding, which is cleared
   // before the teardown that keeps its frame runs.
   let played: HTMLVideoElement | undefined;
+  let shown: WebrtcSession | undefined;
 
   onMount(() => {
     // Read once. A teardown can run after the parent let go of the camera,
@@ -40,13 +42,14 @@
     const told = onPicture;
     let ended = false;
     let failed = false;
-    const fail = (): void => {
+    const fail = (unreachable: boolean): void => {
       if (ended || failed) return;
       failed = true;
-      onFail();
+      onFail(unreachable);
     };
 
     const session = webrtcSessions.take(name) ?? new WebrtcSession(name, watch);
+    shown = session;
     session.adopt({
       fail,
       stream: (stream) => {
@@ -76,6 +79,7 @@
   playsinline
   onplaying={(event) => {
     played = event.currentTarget;
+    shown?.played();
     onPicture(true);
   }}
 ></video>

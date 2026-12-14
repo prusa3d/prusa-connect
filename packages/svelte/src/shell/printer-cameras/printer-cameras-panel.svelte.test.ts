@@ -1,5 +1,5 @@
 import { createRawSnippet } from 'svelte';
-import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { cleanup, render } from 'vitest-browser-svelte';
 
@@ -133,6 +133,59 @@ const deadSocket = (): WebSocket => {
 
   return socket as unknown as WebSocket;
 };
+
+/** An answer with no candidate, so the connection never comes up. */
+const unreachableAnswer = async (offer: string): Promise<string> => {
+  const server = new RTCPeerConnection();
+  await server.setRemoteDescription({ type: 'offer', sdp: offer });
+  const answer = await server.createAnswer();
+  server.close();
+
+  return answer.sdp ?? '';
+};
+
+/**
+ * A server in this page: it answers an offer and, with pictures, sends a
+ * painted canvas. Without them it connects and sends nothing, as a relay whose
+ * camera does not open.
+ */
+const pageServer = (pictures: boolean) => {
+  const server = new RTCPeerConnection();
+  const canvas = document.createElement('canvas');
+  const drawing = canvas.getContext('2d');
+  let painted = 0;
+  const painter = setInterval(() => {
+    painted += 1;
+    drawing?.fillRect(painted % canvas.width, 0, 4, 4);
+  }, 50);
+  onTestFinished(() => {
+    clearInterval(painter);
+    server.close();
+  });
+
+  return async (_camera: string, offer: string): Promise<string> => {
+    await server.setRemoteDescription({ type: 'offer', sdp: offer });
+    const [track] = pictures ? canvas.captureStream().getTracks() : [];
+    const [transceiver] = server.getTransceivers();
+    if (track !== undefined && transceiver !== undefined) {
+      transceiver.direction = 'sendonly';
+      await transceiver.sender.replaceTrack(track);
+    }
+    await server.setLocalDescription(await server.createAnswer());
+    await new Promise<void>((resolve) => {
+      const check = (): void => {
+        if (server.iceGatheringState === 'complete') resolve();
+      };
+      server.addEventListener('icegatheringstatechange', check);
+      check();
+    });
+
+    return server.localDescription?.sdp ?? '';
+  };
+};
+
+const pause = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Shows or hides the browser tab, as switching to another tab does. */
 const showPage = (state: DocumentVisibilityState): void => {
@@ -741,6 +794,7 @@ describe('PrinterCamerasPanel', () => {
       .toBeVisible();
   });
 
+  // ADR-20261120-mpj rules 1 and 2.
   it('falls back to the live socket when WebRTC does not connect, and goes there first after', async () => {
     const offers: string[] = [];
     const sockets: string[] = [];
@@ -748,7 +802,88 @@ describe('PrinterCamerasPanel', () => {
       watch: (_camera: string, offer: string) => {
         offers.push(offer);
 
-        return Promise.reject(new Error('no route'));
+        return unreachableAnswer(offer);
+      },
+      socket: (camera: string) => {
+        sockets.push(camera);
+
+        return deadSocket();
+      },
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+
+    // The view waits out the five seconds the connection has.
+    await expect
+      .element(
+        page.getByText(
+          'The camera did not start streaming. Press play to try again.',
+        ),
+        { timeout: 10_000 },
+      )
+      .toBeVisible();
+    expect(offers).toHaveLength(1);
+    expect(sockets).toEqual(['shelf-cam']);
+
+    // WebRTC did not connect in this tab, so the next play skips it.
+    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+    await expect.poll(() => sockets).toHaveLength(2);
+    expect(offers).toHaveLength(1);
+  });
+
+  it('tries WebRTC again after a failure that is not of the connection', async () => {
+    const offers: string[] = [];
+    const sockets: string[] = [];
+    await draw(fakeSettings(), {
+      watch: (_camera: string, offer: string) => {
+        offers.push(offer);
+
+        return Promise.reject(new Error('refused'));
+      },
+      socket: (camera: string) => {
+        sockets.push(camera);
+
+        return deadSocket();
+      },
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+
+    await expect.poll(() => sockets).toEqual(['shelf-cam']);
+    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+    await expect.poll(() => offers).toHaveLength(2);
+  });
+
+  it('keeps a WebRTC view that draws pictures past the picture deadline', async () => {
+    const sockets: string[] = [];
+    await draw(fakeSettings(), {
+      watch: pageServer(true),
+      socket: (camera: string) => {
+        sockets.push(camera);
+
+        return deadSocket();
+      },
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+    await expect
+      .poll(() => cardOf('shelf-cam')?.querySelector('video')?.videoWidth)
+      .toBeGreaterThan(0);
+
+    await pause(11_000);
+
+    expect(sockets).toEqual([]);
+    expect(cardOf('shelf-cam')?.querySelector('video')).not.toBeNull();
+  }, 30_000);
+
+  it('gives up on a connected view with no picture, and tries WebRTC again', async () => {
+    const sockets: string[] = [];
+    let offers = 0;
+    const answer = pageServer(false);
+    await draw(fakeSettings(), {
+      watch: (camera: string, offer: string) => {
+        offers += 1;
+
+        return offers === 1
+          ? answer(camera, offer)
+          : Promise.reject(new Error('refused'));
       },
       socket: (camera: string) => {
         sockets.push(camera);
@@ -759,19 +894,30 @@ describe('PrinterCamerasPanel', () => {
     cardOf('shelf-cam')?.scrollIntoView();
 
     await expect
+      .poll(() => sockets, { timeout: 20_000 })
+      .toEqual(['shelf-cam']);
+    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+    await expect.poll(() => offers).toBe(2);
+  }, 30_000);
+
+  it('names HTTPS where a page without it cannot play the live socket', async () => {
+    vi.stubGlobal('VideoDecoder', undefined);
+    vi.stubGlobal('isSecureContext', false);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await draw(fakeSettings(), {
+      socket: () => deadSocket(),
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+
+    await expect
       .element(
         page.getByText(
-          'The camera did not start streaming. Press play to try again.',
+          'The camera did not start streaming. Open this page over HTTPS to try a second way of playing it.',
         ),
       )
       .toBeVisible();
-    expect(offers).toHaveLength(1);
-    expect(sockets).toEqual(['shelf-cam']);
-
-    // WebRTC did not connect on this page, so the next play skips it.
-    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
-    await expect.poll(() => sockets).toHaveLength(2);
-    expect(offers).toHaveLength(1);
   });
 
   it('shows the last frame grayed out while a live view starts', async () => {

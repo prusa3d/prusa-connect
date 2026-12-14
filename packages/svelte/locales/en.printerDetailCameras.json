@@ -4,6 +4,7 @@
   "printerDetailCameras.empty.note": "This printer has no camera yet.",
   "printerDetailCameras.live": "Live",
   "printerDetailCameras.liveFailed": "The camera did not start streaming. Press play to try again.",
+  "printerDetailCameras.liveNeedsHttps": "The camera did not start streaming. Open this page over HTTPS to try a second way of playing it.",
   "printerDetailCameras.loading": "Loading cameras",
   "printerDetailCameras.noPicture": "This camera has sent no picture yet.",
   "printerDetailCameras.none": "This camera offers no picture this page can show.",

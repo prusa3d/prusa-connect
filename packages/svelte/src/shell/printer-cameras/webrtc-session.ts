@@ -5,9 +5,10 @@
 // The negotiation is one request: the offer goes once every candidate of this
 // browser is in it, and the answer carries every candidate of the server. A
 // connection that is not up a few seconds after the answer has no candidate
-// this browser can reach, and the view says it did not start, so the picture
-// can fall back to the live socket rather than wait out the browser's own ICE
-// timeout.
+// this browser can reach. The server opens the camera once the connection is
+// up, so a connection with no picture a while later has a camera that did not
+// open. Either way the view says it did not start, so the picture can fall
+// back to the live socket rather than wait out the browser's own ICE timeout.
 
 import { type LiveSession, SessionPool } from './live-sessions';
 import type { CameraWatch } from './types';
@@ -20,6 +21,11 @@ const GATHER_MS = 2000;
 // How long the connection may take once the answer is in. On the network the
 // camera is on it connects in well under a second.
 const CONNECT_MS = 5000;
+
+// How long a picture that is shown may wait for its first frame once the
+// connection is up. The server opens the camera in this time, and the camera
+// sends its next keyframe.
+const PICTURE_MS = 10_000;
 
 const gathered = (connection: RTCPeerConnection): Promise<void> =>
   new Promise((resolve) => {
@@ -40,8 +46,11 @@ const gathered = (connection: RTCPeerConnection): Promise<void> =>
 
 /** The picture that shows a session, and is told what it does. */
 export interface WebrtcViewer {
-  /** Called once when the view could not start. */
-  fail: () => void;
+  /**
+   * Called once when the view could not start, or stopped. `unreachable` says
+   * the connection never came up in time, which holds for every camera.
+   */
+  fail: (unreachable: boolean) => void;
   /** Handed the stream once it arrives, or at once when it already has. */
   stream: (stream: MediaStream) => void;
 }
@@ -49,7 +58,9 @@ export interface WebrtcViewer {
 export class WebrtcSession implements LiveSession {
   readonly #connection = new RTCPeerConnection();
   readonly #ended = new AbortController();
-  #deadline: ReturnType<typeof setTimeout> | undefined;
+  #connectDeadline: ReturnType<typeof setTimeout> | undefined;
+  #pictureDeadline: ReturnType<typeof setTimeout> | undefined;
+  #played = false;
   #stream: MediaStream | undefined;
   #viewer: WebrtcViewer | undefined;
 
@@ -62,7 +73,8 @@ export class WebrtcSession implements LiveSession {
     });
     connection.addEventListener('connectionstatechange', () => {
       if (connection.connectionState === 'connected') {
-        clearTimeout(this.#deadline);
+        clearTimeout(this.#connectDeadline);
+        this.#awaitPicture();
       }
       if (connection.connectionState === 'failed') this.#fail();
     });
@@ -74,8 +86,8 @@ export class WebrtcSession implements LiveSession {
       const answer = await watch(camera, offer, this.#ended.signal);
       await connection.setRemoteDescription({ type: 'answer', sdp: answer });
       if (connection.connectionState !== 'connected') {
-        this.#deadline = setTimeout(() => {
-          this.#fail();
+        this.#connectDeadline = setTimeout(() => {
+          this.#fail(true);
         }, CONNECT_MS);
       }
     };
@@ -93,25 +105,44 @@ export class WebrtcSession implements LiveSession {
   adopt(viewer: WebrtcViewer): void {
     this.#viewer = viewer;
     if (this.#stream !== undefined) viewer.stream(this.#stream);
+    this.#awaitPicture();
+  }
+
+  /** The picture drew a frame of the stream. */
+  played(): void {
+    this.#played = true;
+    clearTimeout(this.#pictureDeadline);
   }
 
   /** The picture went. The connection stays up, for the next one. */
   release(): void {
     this.#viewer = undefined;
+    // Only a shown picture can say it drew a frame.
+    clearTimeout(this.#pictureDeadline);
   }
 
   close(): void {
     if (this.ended) return;
-    clearTimeout(this.#deadline);
+    clearTimeout(this.#connectDeadline);
+    clearTimeout(this.#pictureDeadline);
     this.#ended.abort();
     this.#connection.close();
   }
 
-  #fail(): void {
+  #awaitPicture(): void {
+    clearTimeout(this.#pictureDeadline);
+    if (this.#played || this.#viewer === undefined) return;
+    if (this.#connection.connectionState !== 'connected') return;
+    this.#pictureDeadline = setTimeout(() => {
+      this.#fail();
+    }, PICTURE_MS);
+  }
+
+  #fail(unreachable = false): void {
     if (this.ended) return;
     const viewer = this.#viewer;
     this.close();
-    viewer?.fail();
+    viewer?.fail(unreachable);
   }
 }
 

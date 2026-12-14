@@ -1,13 +1,13 @@
 <!--
-  One camera's picture: its still frame and, once a person presses play, its
-  live view over it. Play sits in the middle of the picture while the camera
+  One camera's picture: its still frame and, while it plays, its live view
+  over it. Play sits in the middle of the picture while the camera
   can stream, and stop in a corner while it does. The Cameras tab, the
   printer's Now tab, the dashboard's camera tile and the printer list's camera
   view all draw a camera this way.
 
   An H.264 live view tries WebRTC first and falls back to the live socket
-  when WebRTC does not connect. Once one view on the page has fallen back,
-  every other one goes to the socket first. A view that stops because it is
+  when WebRTC does not connect or draws no picture. Once one view in the
+  browser tab could not connect, every other one goes to the socket first. A view that stops because it is
   not seen holds its connection for a while (live-sessions.ts).
 
   With autoplay the live view also starts while the picture is seen and stops
@@ -57,7 +57,8 @@
     socket?: CameraSocket | undefined;
     /** A module's own live view of the camera, drawn in place of the core's. */
     view?: Snippet<[Camera]> | undefined;
-    /** Whether the live view runs. A stream runs only while somebody asked for it. */
+    /** Whether the live view runs: somebody pressed play, or autoplay is on and
+     * the picture is seen. */
     playing?: boolean;
     /** Play the live view while the picture is on screen in a shown tab. */
     autoplay?: boolean;
@@ -136,9 +137,13 @@
       (camera.watch && (watch !== undefined || socket !== undefined)),
   );
   const live = $derived(livable && playing && camera.serving);
-  // Whether the last live view did not start, which the picture says until
-  // it is played again.
-  let stalled = $state(false);
+  // Why the last live view did not start, which the picture says until it is
+  // played again.
+  let stalled = $state<
+    | 'printerDetailCameras.liveFailed'
+    | 'printerDetailCameras.liveNeedsHttps'
+    | undefined
+  >(undefined);
   let confirmed = $state(false);
   // An auto-playing view keeps its wish to play, so it starts again when the
   // camera is served again.
@@ -156,9 +161,11 @@
   };
   // Whether the person stopped the live view, or it did not start, is `held`.
   // Either way it waits for their play, so scrolling never starts it again.
-  const fail = (): void => {
+  const fail = (needsHttps = false): void => {
     playing = false;
-    stalled = true;
+    stalled = needsHttps
+      ? 'printerDetailCameras.liveNeedsHttps'
+      : 'printerDetailCameras.liveFailed';
     held = true;
     if (tools) tools.liveFailed = true;
   };
@@ -168,13 +175,15 @@
   let carriage = $derived<'webrtc' | 'socket'>(
     live && watch !== undefined ? carriageFirst() : 'socket',
   );
-  const webrtcFailed = (): void => {
+  const webrtcFailed = (unreachable: boolean): void => {
     if (socket === undefined) {
       fail();
 
       return;
     }
-    rememberUnreachable();
+    // A camera that did not open, or a connection that dropped, says nothing
+    // of the other cameras.
+    if (unreachable) rememberUnreachable();
     carriage = 'socket';
   };
 
@@ -198,7 +207,7 @@
   // it plays at once when it is seen again (live-sessions.ts). A stop the
   // person pressed hangs up, once the view has let go of the connection.
   const toggle = (): void => {
-    stalled = false;
+    stalled = undefined;
     if (tools) tools.liveFailed = false;
     confirmed = false;
     playing = !playing;
@@ -305,7 +314,9 @@
             {alt}
             class="absolute inset-0 size-full object-contain"
             onload={confirm}
-            onerror={fail}
+            onerror={() => {
+              fail();
+            }}
           />
         {:else if live && carriage === 'webrtc' && watch !== undefined}
           <WebrtcView
@@ -346,11 +357,11 @@
         : t('printerCameras.connecting')}</span
     >
   {/if}
-  {#if stalled}
+  {#if stalled !== undefined}
     <p
       class="absolute inset-x-0 bottom-0 bg-background/80 px-3 py-2 text-sm text-destructive"
     >
-      {t('printerDetailCameras.liveFailed')}
+      {t(stalled)}
     </p>
   {/if}
   {@render children?.()}

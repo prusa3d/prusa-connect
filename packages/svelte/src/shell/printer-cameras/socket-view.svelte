@@ -26,8 +26,9 @@
     open: () => WebSocket;
     /** What a screen reader says the video is. */
     label: string;
-    /** Called once when the live view could not start, or stopped. */
-    onFail: () => void;
+    /** Called once when the live view could not start, or stopped.
+     * `needsHttps` says a page opened over HTTPS could have played it. */
+    onFail: (needsHttps?: boolean) => void;
     /** Told whether a moving picture is on screen. */
     onPicture: (showing: boolean) => void;
   } = $props();
@@ -56,14 +57,15 @@
     const told = onPicture;
     let ended = false;
     let failed = false;
-    const fail = (): void => {
+    const fail = (needsHttps = false): void => {
       if (ended || failed) return;
       failed = true;
-      onFail();
+      onFail(needsHttps);
     };
 
+    // A browser offers WebCodecs only to a page in a secure context.
     if (typeof VideoDecoder === 'undefined') {
-      fail();
+      fail(!window.isSecureContext);
 
       return;
     }
