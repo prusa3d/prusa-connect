@@ -20,5 +20,6 @@
     home={ctx.preferences}
     {language}
     dashboards={ctx.settings.dashboards}
+    themes={ctx.modules.themes}
   />
 </SettingsScreen>

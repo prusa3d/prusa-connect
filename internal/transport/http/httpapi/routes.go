@@ -162,6 +162,7 @@ func registerOperations(api huma.API, cfg Config, closing <-chan struct{}) {
 			return cfg.PrinterAddress.EffectivePrinterAddress()
 		},
 	)
+	registerDefaultTheme(api, cfg.App.ExtensionTheme, cfg.Modules)
 	registerConnectorHealth(api, cfg.Connectors)
 	registerReadiness(api, cfg.Readiness, cfg.Principals, cfg.Grants)
 	registerDiagnostics(api, cfg)

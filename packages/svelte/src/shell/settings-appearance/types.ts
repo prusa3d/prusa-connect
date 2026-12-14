@@ -1,5 +1,6 @@
 import type { HomePreference } from '../../domain';
 import type { LocaleTag } from '../../i18n';
+import type { ModuleThemeOption } from '../../styles/module-theme.svelte';
 
 /** Which page this browser opens on. */
 export interface HomeSource {
@@ -21,4 +22,6 @@ export interface SettingsAppearanceScreenProps {
   language?: LanguageSource;
   /** False on a server that leaves dashboards out, which hides that choice. */
   dashboards?: boolean;
+  /** The themes installed modules offer. None hides the choice. */
+  themes?: readonly ModuleThemeOption[];
 }
