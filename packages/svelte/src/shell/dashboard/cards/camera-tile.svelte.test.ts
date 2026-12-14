@@ -29,6 +29,9 @@ const contextFor = (
       stillIsEmpty,
       streamUrl: () => picturesOf(camera).live ?? '',
       watch: () => Promise.resolve(''),
+      socket: () => {
+        throw new Error('no live socket in a fixture');
+      },
     }),
   };
 };

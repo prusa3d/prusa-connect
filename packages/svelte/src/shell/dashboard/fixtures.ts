@@ -190,6 +190,9 @@ const NO_CAMERAS: CameraStore = {
   stillIsEmpty: () => Promise.resolve(false),
   streamUrl: () => '',
   watch: () => Promise.resolve(''),
+  socket: () => {
+    throw new Error('no live socket in a fixture');
+  },
 };
 
 /** A telemetry client whose stream never says anything. */

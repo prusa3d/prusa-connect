@@ -50,6 +50,7 @@
     settings,
     pushUrlOf,
     watch,
+    socket,
     viewOf,
     foot,
     overlay,
@@ -269,6 +270,7 @@
           {declared}
           {deviceId}
           {watch}
+          {socket}
           {overlay}
           pictures={picturesOf(camera)}
           alt={altOf(camera.name)}

@@ -1,5 +1,5 @@
 import { createRawSnippet } from 'svelte';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 
@@ -16,6 +16,7 @@ import {
   PRINTER_NAME,
   pushUrlOf,
 } from './cameras.fixtures';
+import { forgetCarriage } from './carriage';
 import PrinterCamerasPanel from './printer-cameras-panel.svelte';
 import { cameraTools } from './camera-tools.svelte';
 import type { PrinterCamerasPanelProps } from './types';
@@ -32,6 +33,7 @@ const draw = (
     loaded?: boolean;
     withFoot?: boolean;
     watch?: PrinterCamerasPanelProps['watch'];
+    socket?: PrinterCamerasPanelProps['socket'];
   } = {},
 ) =>
   render(PrinterCamerasPanel, {
@@ -46,6 +48,7 @@ const draw = (
       pushUrlOf,
       ...(extra.withFoot === true ? { foot } : {}),
       ...(extra.watch === undefined ? {} : { watch: extra.watch }),
+      ...(extra.socket === undefined ? {} : { socket: extra.socket }),
     },
   });
 
@@ -106,6 +109,22 @@ const shownOf = (name: string): string => {
 const liveStateOf = (name: string): HTMLElement | null =>
   cardOf(name)?.querySelector<HTMLElement>('[data-part="camera-live-state"]') ??
   null;
+
+afterEach(() => {
+  forgetCarriage();
+});
+
+// A live socket that closes as soon as it opens, which is what a server that
+// refused the upgrade looks like to the view.
+const deadSocket = (): WebSocket => {
+  const socket = Object.assign(new EventTarget(), {
+    binaryType: 'arraybuffer',
+    close: () => undefined,
+  });
+  queueMicrotask(() => socket.dispatchEvent(new Event('close')));
+
+  return socket as unknown as WebSocket;
+};
 
 describe('PrinterCamerasPanel', () => {
   it('keeps module dock actions local to each camera and clears them on removal', async () => {
@@ -637,6 +656,53 @@ describe('PrinterCamerasPanel', () => {
     await expect
       .element(page.getByRole('button', { name: 'Play shelf-cam live' }))
       .toBeVisible();
+  });
+
+  it('falls back to the live socket when WebRTC does not connect, and goes there first after', async () => {
+    const offers: string[] = [];
+    const sockets: string[] = [];
+    await draw(fakeSettings(), {
+      watch: (_camera: string, offer: string) => {
+        offers.push(offer);
+
+        return Promise.reject(new Error('no route'));
+      },
+      socket: (camera: string) => {
+        sockets.push(camera);
+
+        return deadSocket();
+      },
+    });
+    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+
+    await expect
+      .element(
+        page.getByText(
+          'The camera did not start streaming. Press play to try again.',
+        ),
+      )
+      .toBeVisible();
+    expect(offers).toHaveLength(1);
+    expect(sockets).toEqual(['shelf-cam']);
+
+    // WebRTC did not connect on this page, so the next play skips it.
+    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+    await expect.poll(() => sockets).toHaveLength(2);
+    expect(offers).toHaveLength(1);
+  });
+
+  it('plays an H.264 camera over the live socket alone when nothing answers an offer', async () => {
+    const sockets: string[] = [];
+    await draw(fakeSettings(), {
+      socket: (camera: string) => {
+        sockets.push(camera);
+
+        return deadSocket();
+      },
+    });
+    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+
+    await expect.poll(() => sockets).toEqual(['shelf-cam']);
   });
 
   it('offers no play button for an H.264 camera when nothing can answer the offer', async () => {
