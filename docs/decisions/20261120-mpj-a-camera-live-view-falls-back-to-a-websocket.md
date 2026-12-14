@@ -59,8 +59,8 @@ first try.
 The `cameralive_test.go` tests hold rules 3, 5 and 6 on the server, and
 `TestEveryKeyframeOnTheLiveSocketCarriesTheParameterSets` holds rule 3's
 parameter sets. `TestAViewerThatNeverDialsNeverOpensTheCamera` holds rule 7.
-The `WebrtcSession` tests hold rule 1's two deadlines, the `carriageFirst`
-and `PrinterCamerasPanel` tests hold rule 2, the `LiveDecoder` and
+The `WebrtcSession` tests hold rule 1's two deadlines. The `carriageFirst`
+and `PrinterCamerasPanel` tests hold rule 2. The `LiveDecoder` and
 `PrinterCamerasPanel` tests hold rule 4, and the `h264` tests hold the framing
 the browser reads.
 
@@ -74,4 +74,4 @@ the browser reads.
 | a TURN relay | one more server to run, and a tunnel still carries no UDP |
 | opening the camera before the WebRTC answer | a failed attempt holds a stream slot, and its fallback waits behind it |
 | remembering every WebRTC failure | one camera that is down would move every camera to the socket |
-| one deadline from the answer to the first picture | a camera slow to open would read as a server that cannot be reached |
+| one deadline from the answer to the first picture | a slow camera would count as an unreachable server |
