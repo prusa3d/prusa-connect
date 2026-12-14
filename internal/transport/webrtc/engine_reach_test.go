@@ -10,6 +10,8 @@ import (
 
 	pion "github.com/pion/webrtc/v4"
 	"github.com/stretchr/testify/require"
+
+	"github.com/prusa3d/prusa-connect/internal/discovery/networktest"
 )
 
 // Two viewers on one fixed port both get pictures. The port is the one an
@@ -55,6 +57,59 @@ func TestEveryViewerIsServedOnTheOneConfiguredPort(t *testing.T) {
 		case <-time.After(settle):
 			t.Fatalf("viewer %d never connected through the shared port", viewerNumber)
 		}
+	}
+}
+
+// The same on every interface, as a server runs it. The one socket is bound to
+// the unspecified address, which the loopback cases above never do.
+func TestTheSharedPortOnEveryInterfaceServesAViewer(t *testing.T) {
+	networktest.Require(t)
+	t.Parallel()
+
+	advertised := []string{"192.0.2.10", "2001:db8::10"}
+	port := freeUDPPort(t)
+
+	engine, err := New(t.Context(), Config{Logger: discard(), UDPPort: port, Addresses: advertised})
+	require.NoError(t, err)
+
+	t.Cleanup(func() { require.NoError(t, engine.Close()) })
+
+	viewer, offer := newViewer(t)
+
+	tracks := make(chan *pion.TrackRemote, 1)
+	viewer.OnTrack(func(track *pion.TrackRemote, _ *pion.RTPReceiver) {
+		select {
+		case tracks <- track:
+		default:
+		}
+	})
+
+	answer, err := engine.Offer(t.Context(), offer, newCamera(t, 40*time.Millisecond).opener())
+	require.NoError(t, err)
+
+	offered := map[string]bool{}
+
+	for _, candidate := range candidatesOf(t, answer) {
+		require.Equal(t, port, int(candidate.Port()), "%s is off the configured port", candidate)
+
+		offered[candidate.Addr().String()] = true
+	}
+
+	for _, address := range advertised {
+		require.True(t, offered[address], "the answer never offers %s:\n%s", address, answer)
+	}
+
+	require.NoError(t, viewer.SetRemoteDescription(
+		pion.SessionDescription{Type: pion.SDPTypeAnswer, SDP: answer}))
+
+	select {
+	case track := <-tracks:
+		require.NoError(t, track.SetReadDeadline(time.Now().Add(settle)))
+
+		_, _, err = track.ReadRTP()
+		require.NoError(t, err, "the viewer connected and received no picture")
+	case <-time.After(settle):
+		t.Fatal("the viewer never connected through the shared port")
 	}
 }
 

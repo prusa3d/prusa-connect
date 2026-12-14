@@ -298,6 +298,147 @@ func TestAStreamThatIsNotH264EndsTheViewRatherThanReachingTheBrowser(t *testing.
 		"the driver framed something that is not H.264 and the view stayed open")
 }
 
+// A server that stops does not wait out a camera that is still opening.
+func TestAStoppingServerAbandonsACameraStillOpening(t *testing.T) {
+	t.Parallel()
+
+	for name, stop := range map[string]func(*testing.T, *Engine, context.CancelFunc){
+		"the engine closes": func(t *testing.T, engine *Engine, _ context.CancelFunc) {
+			t.Helper()
+			require.NoError(t, engine.Close())
+		},
+		"the engine's context ends": func(_ *testing.T, _ *Engine, end context.CancelFunc) { end() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, end := context.WithCancel(t.Context())
+			defer end()
+
+			engine, err := New(ctx, Config{Logger: discard(), LoopbackOnly: true})
+			require.NoError(t, err)
+
+			asked, abandoned := stuckCamera(t, engine)
+
+			select {
+			case <-asked:
+			case <-time.After(settle):
+				t.Fatal("the camera was never opened")
+			}
+
+			stop(t, engine, end)
+
+			select {
+			case <-abandoned:
+			case <-time.After(settle):
+				t.Fatal("the open was left running")
+			}
+		})
+	}
+}
+
+// A viewer who leaves while the camera is still opening gives the open up, so
+// it holds none of the camera's stream slots.
+func TestAViewerLeavingAbandonsACameraStillOpening(t *testing.T) {
+	t.Parallel()
+
+	viewer, offer := newViewer(t)
+	asked := make(chan struct{})
+	abandoned := make(chan struct{})
+
+	answer, err := newEngine(t).Offer(t.Context(), offer, stuckOpener(asked, abandoned))
+	require.NoError(t, err)
+	require.NoError(t, viewer.SetRemoteDescription(
+		pion.SessionDescription{Type: pion.SDPTypeAnswer, SDP: answer}))
+
+	select {
+	case <-asked:
+	case <-time.After(settle):
+		t.Fatal("the camera was never opened")
+	}
+
+	require.NoError(t, viewer.Close())
+
+	select {
+	case <-abandoned:
+	case <-time.After(settle):
+		t.Fatal("the viewer left and the open was left running")
+	}
+}
+
+// stuckCamera connects a viewer to a camera that never finishes opening.
+func stuckCamera(t *testing.T, engine *Engine) (<-chan struct{}, <-chan struct{}) {
+	t.Helper()
+
+	viewer, offer := newViewer(t)
+	asked := make(chan struct{})
+	abandoned := make(chan struct{})
+
+	answer, err := engine.Offer(t.Context(), offer, stuckOpener(asked, abandoned))
+	require.NoError(t, err)
+	require.NoError(t, viewer.SetRemoteDescription(
+		pion.SessionDescription{Type: pion.SDPTypeAnswer, SDP: answer}))
+
+	return asked, abandoned
+}
+
+// stuckOpener is a camera that answers only by the open being given up.
+func stuckOpener(asked, abandoned chan struct{}) Opener {
+	return func(ctx context.Context) (io.ReadCloser, error) {
+		close(asked)
+		<-ctx.Done()
+
+		if errors.Is(ctx.Err(), context.Canceled) {
+			close(abandoned)
+		}
+
+		return nil, ctx.Err()
+	}
+}
+
+// A view that is never dialled is what a browser leaves behind when it cannot
+// reach the server and plays the live socket, so it is not warned about.
+func TestAViewThatIsNeverDialledIsNotWarnedAbout(t *testing.T) {
+	t.Parallel()
+
+	records := make(chan slog.Record, 8)
+
+	engine, err := New(t.Context(), Config{
+		Logger:         slog.New(recorded(records)),
+		ConnectTimeout: 50 * time.Millisecond,
+		LoopbackOnly:   true,
+	})
+	require.NoError(t, err)
+
+	_, offer := newViewer(t)
+
+	_, err = engine.Offer(t.Context(), offer, newCamera(t, time.Hour).opener())
+	require.NoError(t, err)
+
+	select {
+	case record := <-records:
+		require.Equal(t, "a camera view was answered and never dialled", record.Message)
+		require.Equal(t, slog.LevelDebug, record.Level)
+	case <-time.After(settle):
+		t.Fatal("the view was never ended")
+	}
+}
+
+// recorded hands every record logged to a channel.
+type recorded chan slog.Record
+
+func (recorded) Enabled(context.Context, slog.Level) bool { return true }
+
+func (r recorded) Handle(_ context.Context, record slog.Record) error {
+	r <- record
+
+	return nil
+}
+
+func (r recorded) WithAttrs([]slog.Attr) slog.Handler { return r }
+
+func (r recorded) WithGroup(string) slog.Handler { return r }
+
 // audioOnlyOffer is a well-formed offer with nothing this engine can fill. It
 // is the shape a client sends by asking for the wrong kind of transceiver.
 const audioOnlyOffer = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n" +

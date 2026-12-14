@@ -120,6 +120,10 @@ type Engine struct {
 	// mux is the socket on Config.UDPPort, or nil when each viewer takes a
 	// port of its own.
 	mux *ice.UDPMuxDefault
+	// stopping is closed when the server ends, which abandons every camera
+	// still being opened.
+	stopping chan struct{}
+	halt     func()
 }
 
 // New builds the engine. It fails on a media engine this build cannot
@@ -173,8 +177,14 @@ func New(ctx context.Context, cfg Config) (*Engine, error) {
 		timeout = defaultConnectTimeout
 	}
 
+	stopping := make(chan struct{})
+	halt := sync.OnceFunc(func() { close(stopping) })
+	context.AfterFunc(ctx, halt)
+
 	return &Engine{
-		mux: mux,
+		mux:      mux,
+		stopping: stopping,
+		halt:     halt,
 		api: pion.NewAPI(
 			pion.WithMediaEngine(engine),
 			pion.WithInterceptorRegistry(interceptors),
@@ -247,6 +257,8 @@ func listenOnePort(
 // Close releases the shared UDP port. A view still open loses its socket, so
 // it is called once the HTTP surface that makes views has stopped.
 func (e *Engine) Close() error {
+	e.halt()
+
 	if e.mux == nil {
 		return nil
 	}
@@ -306,12 +318,25 @@ func (e *Engine) Offer(ctx context.Context, offer string, open Opener) (string, 
 		return "", fmt.Errorf("open a peer connection: %w", err)
 	}
 
-	view := &view{peer: peer, open: open, log: e.log, connected: make(chan struct{})}
+	// The camera is opened after this request has returned, so the open keeps
+	// the request's values and not its end. The view ending or the server
+	// stopping is what abandons it.
+	openCtx, abandon := context.WithCancel(context.WithoutCancel(ctx))
+
+	go func() {
+		select {
+		case <-e.stopping:
+			abandon()
+		case <-openCtx.Done():
+		}
+	}()
+
+	view := &view{peer: peer, open: open, log: e.log, connected: make(chan struct{}), abandon: abandon}
 
 	// Watched before the offer is read, because a connection that arrives
 	// during the negotiation would otherwise change state with nothing
 	// listening, and the deadline below would then close a working view.
-	view.watch()
+	view.watch(openCtx)
 
 	answer, err := e.negotiate(ctx, view, offer)
 	if err != nil {
@@ -394,6 +419,8 @@ type view struct {
 	once      sync.Once
 	ready     sync.Once
 	dialled   sync.Once
+	// abandon cancels an open of the camera that is still on its way.
+	abandon context.CancelFunc
 
 	// mu guards frames and ended. The camera opens on a goroutine of its own
 	// while the browser may already be closing the view.
@@ -402,13 +429,14 @@ type view struct {
 	ended  bool
 }
 
-// watch ends the view when the connection fails or goes away.
-func (v *view) watch() {
+// watch starts the relay once the browser connects, and ends the view when the
+// connection fails or goes away.
+func (v *view) watch(openCtx context.Context) {
 	v.peer.OnConnectionStateChange(func(state pion.PeerConnectionState) {
 		switch state {
 		case pion.PeerConnectionStateConnected:
 			v.ready.Do(func() { close(v.connected) })
-			v.dialled.Do(func() { go v.relay() })
+			v.dialled.Do(func() { go v.relay(openCtx) })
 		case pion.PeerConnectionStateFailed,
 			pion.PeerConnectionStateClosed,
 			pion.PeerConnectionStateDisconnected:
@@ -422,13 +450,15 @@ func (v *view) watch() {
 
 // deadline ends the view when the answer is never dialled. It is started once
 // the answer exists, so the clock measures the wait for the browser and not the
-// negotiation this server did first.
+// negotiation this server did first. A browser that cannot reach this server
+// hangs up without saying so and plays the live socket, so this is not a fault
+// an operator has to act on.
 func (v *view) deadline(timeout time.Duration) {
 	timer := time.AfterFunc(timeout, func() {
 		select {
 		case <-v.connected:
 		default:
-			v.log.Warn("a camera view was answered and never dialled",
+			v.log.Debug("a camera view was answered and never dialled",
 				"timeout", timeout.String())
 			v.close()
 		}
@@ -447,10 +477,10 @@ func (v *view) deadline(timeout time.Duration) {
 // Each sample is one access unit, so the payloader marks the last packet of a
 // picture and not the last packet of a NAL unit. The mark tells a decoder that
 // a frame is complete.
-func (v *view) relay() {
+func (v *view) relay(openCtx context.Context) {
 	defer v.close()
 
-	frames, ok := v.start()
+	frames, ok := v.start(openCtx)
 	if !ok {
 		return
 	}
@@ -463,7 +493,7 @@ func (v *view) relay() {
 		unit, err := pictures.next()
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
-				v.log.Warn("a camera view ended on a stream failure", "error", err.Error())
+				v.log.WarnContext(openCtx, "a camera view ended on a stream failure", "error", err.Error())
 			}
 
 			return
@@ -480,7 +510,7 @@ func (v *view) relay() {
 
 		if err = v.track.WriteSample(media.Sample{Data: unit, Duration: duration}); err != nil {
 			if !errors.Is(err, io.ErrClosedPipe) {
-				v.log.Warn("a camera view ended on a write failure", "error", err.Error())
+				v.log.WarnContext(openCtx, "a camera view ended on a write failure", "error", err.Error())
 			}
 
 			return
@@ -491,13 +521,15 @@ func (v *view) relay() {
 // start opens the camera and hands the stream to the view. It reports false
 // when there is nothing to relay: the camera did not open, or the view ended
 // while it was opening, in which case the stream is closed here.
-func (v *view) start() (io.ReadCloser, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), openTimeout)
+func (v *view) start(openCtx context.Context) (io.ReadCloser, bool) {
+	ctx, cancel := context.WithTimeout(openCtx, openTimeout)
 	defer cancel()
 
 	frames, err := v.open(ctx)
 	if err != nil {
-		v.log.Warn("a connected camera view could not open the camera", "error", err.Error())
+		if openCtx.Err() == nil {
+			v.log.WarnContext(openCtx, "a connected camera view could not open the camera", "error", err.Error())
+		}
 
 		return nil, false
 	}
@@ -522,6 +554,7 @@ func (v *view) start() (io.ReadCloser, bool) {
 func (v *view) close() {
 	v.once.Do(func() {
 		v.ready.Do(func() { close(v.connected) })
+		v.abandon()
 
 		v.mu.Lock()
 		frames := v.frames
