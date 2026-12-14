@@ -50,6 +50,7 @@
     settings,
     pushUrlOf,
     watch,
+    socket,
     viewOf,
     foot,
     overlay,
@@ -119,9 +120,9 @@
   const altOf = (camera: string): string =>
     t('printerDetailCameras.alt', { camera, printer: printerName });
 
-  // The cameras whose live view a person started. A stream costs the
-  // camera, the network and this server while it runs, so it runs only
-  // while somebody asked for it.
+  // The cameras whose live view runs. A stream costs the camera, the network
+  // and this server while it runs, so it runs only while its card is seen or
+  // somebody asked for it.
   const playing = new SvelteSet<string>();
   const play =
     (name: string) =>
@@ -269,6 +270,7 @@
           {declared}
           {deviceId}
           {watch}
+          {socket}
           {overlay}
           pictures={picturesOf(camera)}
           alt={altOf(camera.name)}
@@ -282,6 +284,7 @@
           onSave={change}
           bind:playing={() => playing.has(camera.name), play(camera.name)}
           shortcuts
+          autoplay
         />
         {@render foot?.(camera.name)}
       </CardContent>

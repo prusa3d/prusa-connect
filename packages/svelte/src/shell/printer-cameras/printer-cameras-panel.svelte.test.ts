@@ -1,7 +1,7 @@
 import { createRawSnippet } from 'svelte';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { render } from 'vitest-browser-svelte';
+import { cleanup, render } from 'vitest-browser-svelte';
 
 import type { Camera } from '../../data';
 import { expectNoViolations } from '../../test/axe';
@@ -16,6 +16,9 @@ import {
   PRINTER_NAME,
   pushUrlOf,
 } from './cameras.fixtures';
+import { forgetCarriage } from './carriage';
+import { forgetFrames, keepFrame, lastFrame } from './last-frames';
+import { hangUpAll } from './live-sessions';
 import PrinterCamerasPanel from './printer-cameras-panel.svelte';
 import { cameraTools } from './camera-tools.svelte';
 import type { PrinterCamerasPanelProps } from './types';
@@ -32,6 +35,7 @@ const draw = (
     loaded?: boolean;
     withFoot?: boolean;
     watch?: PrinterCamerasPanelProps['watch'];
+    socket?: PrinterCamerasPanelProps['socket'];
   } = {},
 ) =>
   render(PrinterCamerasPanel, {
@@ -46,6 +50,7 @@ const draw = (
       pushUrlOf,
       ...(extra.withFoot === true ? { foot } : {}),
       ...(extra.watch === undefined ? {} : { watch: extra.watch }),
+      ...(extra.socket === undefined ? {} : { socket: extra.socket }),
     },
   });
 
@@ -106,6 +111,103 @@ const shownOf = (name: string): string => {
 const liveStateOf = (name: string): HTMLElement | null =>
   cardOf(name)?.querySelector<HTMLElement>('[data-part="camera-live-state"]') ??
   null;
+
+afterEach(() => {
+  // A view that goes holds its connection, so the pictures go first and the
+  // connections they held after them.
+  cleanup();
+  hangUpAll();
+  Reflect.deleteProperty(document, 'visibilityState');
+  forgetCarriage();
+  forgetFrames();
+});
+
+// A live socket that closes as soon as it opens, which is what a server that
+// refused the upgrade looks like to the view.
+const deadSocket = (): WebSocket => {
+  const socket = Object.assign(new EventTarget(), {
+    binaryType: 'arraybuffer',
+    close: () => undefined,
+  });
+  queueMicrotask(() => socket.dispatchEvent(new Event('close')));
+
+  return socket as unknown as WebSocket;
+};
+
+/** An answer with no candidate, so the connection never comes up. */
+const unreachableAnswer = async (offer: string): Promise<string> => {
+  const server = new RTCPeerConnection();
+  await server.setRemoteDescription({ type: 'offer', sdp: offer });
+  const answer = await server.createAnswer();
+  server.close();
+
+  return answer.sdp ?? '';
+};
+
+/**
+ * A server in this page: it answers an offer and, with pictures, sends a
+ * painted canvas. Without them it connects and sends nothing, as a relay whose
+ * camera does not open.
+ */
+const pageServer = (pictures: boolean) => {
+  const server = new RTCPeerConnection();
+  const canvas = document.createElement('canvas');
+  const drawing = canvas.getContext('2d');
+  let painted = 0;
+  const painter = setInterval(() => {
+    painted += 1;
+    drawing?.fillRect(painted % canvas.width, 0, 4, 4);
+  }, 50);
+  onTestFinished(() => {
+    clearInterval(painter);
+    server.close();
+  });
+
+  return async (_camera: string, offer: string): Promise<string> => {
+    await server.setRemoteDescription({ type: 'offer', sdp: offer });
+    const [track] = pictures ? canvas.captureStream().getTracks() : [];
+    const [transceiver] = server.getTransceivers();
+    if (track !== undefined && transceiver !== undefined) {
+      transceiver.direction = 'sendonly';
+      await transceiver.sender.replaceTrack(track);
+    }
+    await server.setLocalDescription(await server.createAnswer());
+    await new Promise<void>((resolve) => {
+      const check = (): void => {
+        if (server.iceGatheringState === 'complete') resolve();
+      };
+      server.addEventListener('icegatheringstatechange', check);
+      check();
+    });
+
+    return server.localDescription?.sdp ?? '';
+  };
+};
+
+const pause = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Shows or hides the browser tab, as switching to another tab does. */
+const showPage = (state: DocumentVisibilityState): void => {
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => state,
+  });
+  document.dispatchEvent(new Event('visibilitychange'));
+};
+
+// A live socket that stays open and sends nothing, and counts its closes.
+const quietSocket = (): WebSocket & { closes: number } => {
+  const socket = Object.assign(new EventTarget(), {
+    binaryType: 'arraybuffer',
+    closes: 0,
+    close: () => {
+      socket.closes += 1;
+    },
+  });
+
+  return socket as unknown as WebSocket & { closes: number };
+};
 
 describe('PrinterCamerasPanel', () => {
   it('keeps module dock actions local to each camera and clears them on removal', async () => {
@@ -360,15 +462,12 @@ describe('PrinterCamerasPanel', () => {
     expect(document.activeElement).toBe(opener);
   });
 
-  it('draws each camera from its still frame until a person plays its live view', async () => {
+  // ADR-20261119-pxn rules 1 and 2.
+  it('plays each camera while its card is seen, until a person stops it', async () => {
     await draw();
+    cardOf('bed-cam')?.scrollIntoView();
 
     const name = `The camera bed-cam on ${PRINTER_NAME}`;
-    await expect
-      .element(page.getByRole('img', { name }))
-      .toHaveAttribute('src', expect.stringContaining('#still-bed-cam'));
-
-    await page.getByRole('button', { name: 'Play bed-cam live' }).click();
     await expect
       .element(page.getByRole('img', { name }))
       .toHaveAttribute('src', expect.stringContaining('#live-bed-cam'));
@@ -380,19 +479,51 @@ describe('PrinterCamerasPanel', () => {
     await expect
       .element(page.getByRole('img', { name }))
       .toHaveAttribute('src', expect.stringContaining('#still-bed-cam'));
+
+    // A stop holds: the tab coming back does not start it again.
+    showPage('hidden');
+    showPage('visible');
+    await expect
+      .element(page.getByRole('button', { name: 'Play bed-cam live' }))
+      .toBeVisible();
     expect(liveStateOf('bed-cam')).toBeNull();
   });
 
-  it('starts a camera added again under the name of one that played on its still frame', async () => {
+  // ADR-20261119-pxn rule 1.
+  it('stops a live view while the browser tab is hidden, and plays it again when shown', async () => {
+    await draw();
+    cardOf('bed-cam')?.scrollIntoView();
+
+    const name = `The camera bed-cam on ${PRINTER_NAME}`;
+    await expect
+      .element(page.getByRole('img', { name }))
+      .toHaveAttribute('src', expect.stringContaining('#live-bed-cam'));
+
+    showPage('hidden');
+    await expect
+      .element(page.getByRole('img', { name }))
+      .toHaveAttribute('src', expect.stringContaining('#still-bed-cam'));
+
+    showPage('visible');
+    await expect
+      .element(page.getByRole('img', { name }))
+      .toHaveAttribute('src', expect.stringContaining('#live-bed-cam'));
+  });
+
+  // ADR-20261119-pxn rule 2. A declared camera keeps its card while the
+  // server does not run it, so the stop is still the person's.
+  it('keeps a camera a person stopped on its still frame when it stops running and comes back', async () => {
     const settings = fakeSettings();
     const all = listingOf(settings.items);
     const { rerender } = await draw(settings);
+    cardOf('bed-cam')?.scrollIntoView();
 
-    await page.getByRole('button', { name: 'Play bed-cam live' }).click();
+    await page.getByRole('button', { name: 'Stop bed-cam' }).click();
     await rerender({
       cameras: all.filter((camera) => camera.name !== 'bed-cam'),
     });
     await rerender({ cameras: all });
+    cardOf('bed-cam')?.scrollIntoView();
 
     await expect
       .element(page.getByRole('button', { name: 'Play bed-cam live' }))
@@ -405,7 +536,7 @@ describe('PrinterCamerasPanel', () => {
     const all = listingOf(settings.items);
     const { rerender } = await draw(settings);
 
-    await page.getByRole('button', { name: 'Play bed-cam live' }).click();
+    cardOf('bed-cam')?.scrollIntoView();
     await expect.poll(() => liveStateOf('bed-cam')?.textContent).toBe('Live');
     await rerender({
       cameras: all.map((camera) =>
@@ -613,7 +744,8 @@ describe('PrinterCamerasPanel', () => {
     expect(shownOf('fetched-cam')).not.toContain('Upload address');
   });
 
-  it('plays an H.264 camera over WebRTC, and says so when it does not start', async () => {
+  // ADR-20261119-pxn rule 3: a view that did not start is not tried again.
+  it('plays an H.264 camera over WebRTC, and says so once when it does not start', async () => {
     const offers: string[] = [];
     await draw(fakeSettings(), {
       watch: (_camera: string, offer: string) => {
@@ -623,7 +755,7 @@ describe('PrinterCamerasPanel', () => {
       },
     });
 
-    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+    cardOf('shelf-cam')?.scrollIntoView();
 
     await expect
       .element(
@@ -632,11 +764,205 @@ describe('PrinterCamerasPanel', () => {
         ),
       )
       .toBeVisible();
+    showPage('hidden');
+    showPage('visible');
     expect(offers).toHaveLength(1);
     expect(offers[0]).toContain('m=video');
     await expect
       .element(page.getByRole('button', { name: 'Play shelf-cam live' }))
       .toBeVisible();
+  });
+
+  // ADR-20261120-mpj rules 1 and 2.
+  it('falls back to the live socket when WebRTC does not connect, and goes there first after', async () => {
+    const offers: string[] = [];
+    const sockets: string[] = [];
+    await draw(fakeSettings(), {
+      watch: (_camera: string, offer: string) => {
+        offers.push(offer);
+
+        return unreachableAnswer(offer);
+      },
+      socket: (camera: string) => {
+        sockets.push(camera);
+
+        return deadSocket();
+      },
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+
+    // The view waits out the five seconds the connection has.
+    await expect
+      .element(
+        page.getByText(
+          'The camera did not start streaming. Press play to try again.',
+        ),
+        { timeout: 10_000 },
+      )
+      .toBeVisible();
+    expect(offers).toHaveLength(1);
+    expect(sockets).toEqual(['shelf-cam']);
+
+    // WebRTC did not connect in this tab, so the next play skips it.
+    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+    await expect.poll(() => sockets).toHaveLength(2);
+    expect(offers).toHaveLength(1);
+  });
+
+  it('tries WebRTC again after a failure that is not of the connection', async () => {
+    const offers: string[] = [];
+    const sockets: string[] = [];
+    await draw(fakeSettings(), {
+      watch: (_camera: string, offer: string) => {
+        offers.push(offer);
+
+        return Promise.reject(new Error('refused'));
+      },
+      socket: (camera: string) => {
+        sockets.push(camera);
+
+        return deadSocket();
+      },
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+
+    await expect.poll(() => sockets).toEqual(['shelf-cam']);
+    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+    await expect.poll(() => offers).toHaveLength(2);
+  });
+
+  it('keeps a WebRTC view that draws pictures past the picture deadline', async () => {
+    const sockets: string[] = [];
+    await draw(fakeSettings(), {
+      watch: pageServer(true),
+      socket: (camera: string) => {
+        sockets.push(camera);
+
+        return deadSocket();
+      },
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+    await expect
+      .poll(() => cardOf('shelf-cam')?.querySelector('video')?.videoWidth)
+      .toBeGreaterThan(0);
+
+    await pause(11_000);
+
+    expect(sockets).toEqual([]);
+    expect(cardOf('shelf-cam')?.querySelector('video')).not.toBeNull();
+  }, 30_000);
+
+  it('gives up on a connected view with no picture, and tries WebRTC again', async () => {
+    const sockets: string[] = [];
+    let offers = 0;
+    const answer = pageServer(false);
+    await draw(fakeSettings(), {
+      watch: (camera: string, offer: string) => {
+        offers += 1;
+
+        return offers === 1
+          ? answer(camera, offer)
+          : Promise.reject(new Error('refused'));
+      },
+      socket: (camera: string) => {
+        sockets.push(camera);
+
+        return deadSocket();
+      },
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+
+    await expect
+      .poll(() => sockets, { timeout: 20_000 })
+      .toEqual(['shelf-cam']);
+    await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
+    await expect.poll(() => offers).toBe(2);
+  }, 30_000);
+
+  it('names HTTPS where a page without it cannot play the live socket', async () => {
+    vi.stubGlobal('VideoDecoder', undefined);
+    vi.stubGlobal('isSecureContext', false);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await draw(fakeSettings(), {
+      socket: () => deadSocket(),
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+
+    await expect
+      .element(
+        page.getByText(
+          'The camera did not start streaming. Open this page over HTTPS to try a second way of playing it.',
+        ),
+      )
+      .toBeVisible();
+  });
+
+  it('shows the last frame grayed out while a live view starts', async () => {
+    const source = document.createElement('canvas');
+    source.width = 16;
+    source.height = 9;
+    keepFrame('shelf-cam', source, source.width, source.height);
+    await expect.poll(() => lastFrame('shelf-cam')).toBeDefined();
+
+    // An answer that never comes, so the view stays starting.
+    await draw(fakeSettings(), {
+      watch: () => new Promise<string>(() => undefined),
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+
+    await expect
+      .poll(() =>
+        cardOf('shelf-cam')?.querySelector(
+          `img.grayscale[src="${lastFrame('shelf-cam') ?? ''}"]`,
+        ),
+      )
+      .not.toBe(null);
+  });
+
+  it('keeps the connection of a view that stopped while its tab was hidden, and plays it again on it', async () => {
+    const sockets: (WebSocket & { closes: number })[] = [];
+    await draw(fakeSettings(), {
+      socket: () => {
+        const socket = quietSocket();
+        sockets.push(socket);
+
+        return socket;
+      },
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+    await expect.poll(() => sockets).toHaveLength(1);
+
+    showPage('hidden');
+    await expect
+      .element(page.getByRole('button', { name: 'Play shelf-cam live' }))
+      .toBeVisible();
+    showPage('visible');
+    await expect
+      .element(page.getByRole('button', { name: 'Stop shelf-cam' }))
+      .toBeVisible();
+
+    expect(sockets).toHaveLength(1);
+    expect(sockets[0]?.closes).toBe(0);
+
+    // A stop the person pressed hangs up at once.
+    await page.getByRole('button', { name: 'Stop shelf-cam' }).click();
+    await expect.poll(() => sockets[0]?.closes).toBe(1);
+  });
+
+  it('plays an H.264 camera over the live socket alone when nothing answers an offer', async () => {
+    const sockets: string[] = [];
+    await draw(fakeSettings(), {
+      socket: (camera: string) => {
+        sockets.push(camera);
+
+        return deadSocket();
+      },
+    });
+    cardOf('shelf-cam')?.scrollIntoView();
+
+    await expect.poll(() => sockets).toEqual(['shelf-cam']);
   });
 
   it('offers no play button for an H.264 camera when nothing can answer the offer', async () => {
@@ -700,8 +1026,7 @@ describe('PrinterCamerasPanel', () => {
       },
     });
 
-    expect(page.getByText('module view of bed-cam').query()).toBe(null);
-    await page.getByRole('button', { name: 'Play bed-cam live' }).click();
+    cardOf('bed-cam')?.scrollIntoView();
     await expect
       .element(page.getByText('module view of bed-cam'))
       .toBeVisible();

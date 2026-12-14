@@ -26,6 +26,7 @@ type stubCameras struct {
 	shot   CameraSnapshot
 	view   CameraStream
 	answer CameraAnswer
+	live   CameraLive
 	types  []CameraType
 	err    error
 
@@ -84,6 +85,16 @@ func (c *stubCameras) Watch(_ context.Context, principal, _, offer string) (Came
 	return c.answer, c.err
 }
 
+func (c *stubCameras) Live(_ context.Context, principal, _ string) (CameraLive, error) {
+	c.record(principal)
+
+	if c.err != nil {
+		return nil, c.err
+	}
+
+	return c.live, nil
+}
+
 func (c *stubCameras) Push(_ context.Context, principal, _ string, frame CameraFrame) error {
 	c.record(principal)
 
@@ -102,10 +113,10 @@ func (c *stubCameras) CameraTypes(_ context.Context, principal string) ([]Camera
 
 // serverWithCameras is the production server over a media plane the caller
 // controls.
-func serverWithCameras(t *testing.T, fleet CameraFleet) *Server {
+func serverWithCameras(t *testing.T, fleet CameraFleet, with ...func(*Config)) *Server {
 	t.Helper()
 
-	server, err := New(Config{
+	config := Config{
 		Version:    "test",
 		Principals: fixedPrincipal("user:operator"),
 		Resources:  seededStore(),
@@ -119,7 +130,12 @@ func serverWithCameras(t *testing.T, fleet CameraFleet) *Server {
 		Cameras:    fleet,
 		Stores:     noStorages{},
 		Events:     noEvents{},
-	})
+	}
+	for _, change := range with {
+		change(&config)
+	}
+
+	server, err := New(config)
 	require.NoError(t, err)
 
 	return server

@@ -79,6 +79,7 @@
               alt={feeds.length > 1
                 ? `${t('printers.camera.alt', { name: row.name })} · ${feed.camera.name}`
                 : t('printers.camera.alt', { name: row.name })}
+              autoplay
             />
           {/if}
         </div>
