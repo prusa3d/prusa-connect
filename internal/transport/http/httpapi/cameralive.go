@@ -7,7 +7,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -44,13 +46,31 @@ const (
 
 // liveUpgrader turns a request into the live socket.
 //
-// Its CheckOrigin is the library's default, which refuses an Origin whose host
-// is not the request's. The socket is authorized by the session cookie, and a
-// page on another site must not open one with the viewer's cookie and read the
-// camera.
-var liveUpgrader = websocket.Upgrader{
-	ReadBufferSize:  liveReadCeiling,
-	WriteBufferSize: liveWriteBuffer,
+// The socket is authorized by the session cookie, and a page on another site
+// must not open one with the viewer's cookie and read the camera. So an Origin
+// passes when its host is the request's, or when it is one of the allowed
+// origins, which may call the API with that cookie already. A proxy that
+// rewrites Host leaves the page's own origin to be listed there.
+func liveUpgrader(origins BrowserOrigins, log *slog.Logger) websocket.Upgrader {
+	return websocket.Upgrader{
+		ReadBufferSize:  liveReadCeiling,
+		WriteBufferSize: liveWriteBuffer,
+		CheckOrigin: func(r *http.Request) bool {
+			origin := r.Header.Get("Origin")
+			if origin == "" || (origins != nil && origins.Allows(origin)) {
+				return true
+			}
+
+			if page, err := url.Parse(origin); err == nil && strings.EqualFold(page.Host, r.Host) {
+				return true
+			}
+
+			log.WarnContext(r.Context(), "a camera live socket was refused: the page's origin is neither "+
+				"the request's host nor in core.api.allowed_origins", "origin", origin, "host", r.Host)
+
+			return false
+		},
+	}
 }
 
 // registerCameraLive publishes the live view a browser falls back to when it
@@ -60,7 +80,11 @@ var liveUpgrader = websocket.Upgrader{
 // not see, one that emits no H.264 and one that does not answer are then the
 // same HTTP refusals as on the WebRTC path, and a browser reads them before
 // any socket exists.
-func registerCameraLive(api huma.API, fleet CameraFleet, log *slog.Logger, closing <-chan struct{}) {
+func registerCameraLive(
+	api huma.API, fleet CameraFleet, origins BrowserOrigins, log *slog.Logger, closing <-chan struct{},
+) {
+	upgrader := liveUpgrader(origins, log)
+
 	register(api, huma.Operation{
 		OperationID: "live-camera",
 		Method:      http.MethodGet,
@@ -73,11 +97,13 @@ func registerCameraLive(api huma.API, fleet CameraFleet, log *slog.Logger, closi
 			"message is a keyframe, and every keyframe carries the parameter sets. A viewer that " +
 			"falls about a second behind skips to the next keyframe. Nothing is decoded or " +
 			"re-encoded. A camera that emits no H.264 answers 404, the same refusal as one the " +
-			"caller may not see.",
+			"caller may not see. A page whose origin is neither the host the request names nor one of " +
+			"the allowed origins answers 403.",
 		Tags: []string{"cameras"},
 		Errors: []int{
 			http.StatusBadRequest,
 			http.StatusUnauthorized,
+			http.StatusForbidden,
 			http.StatusNotFound,
 			http.StatusTooManyRequests,
 			http.StatusBadGateway,
@@ -92,7 +118,7 @@ func registerCameraLive(api huma.API, fleet CameraFleet, log *slog.Logger, closi
 		}
 
 		return &huma.StreamResponse{Body: func(hctx huma.Context) {
-			relayUnits(hctx, live, log, closing)
+			relayUnits(hctx, live, &upgrader, log, closing)
 		}}, nil
 	})
 }
@@ -121,12 +147,14 @@ func liveResponses() map[string]*huma.Response {
 // and the frames it got after it caught up would be seconds old. When the
 // queue is full, pictures are dropped until the next keyframe, because a
 // decoder handed a picture whose reference was dropped draws garbage.
-func relayUnits(hctx huma.Context, live CameraLive, log *slog.Logger, closing <-chan struct{}) {
+func relayUnits(
+	hctx huma.Context, live CameraLive, upgrader *websocket.Upgrader, log *slog.Logger, closing <-chan struct{},
+) {
 	defer func() { _ = live.Close() }()
 
 	request, raw := humachi.Unwrap(hctx)
 
-	conn, err := liveUpgrader.Upgrade(raw, request, nil)
+	conn, err := upgrader.Upgrade(raw, request, nil)
 	if err != nil {
 		// The upgrader has already answered the request with the reason.
 		return

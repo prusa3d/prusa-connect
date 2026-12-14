@@ -113,10 +113,10 @@ func (c *stubCameras) CameraTypes(_ context.Context, principal string) ([]Camera
 
 // serverWithCameras is the production server over a media plane the caller
 // controls.
-func serverWithCameras(t *testing.T, fleet CameraFleet) *Server {
+func serverWithCameras(t *testing.T, fleet CameraFleet, with ...func(*Config)) *Server {
 	t.Helper()
 
-	server, err := New(Config{
+	config := Config{
 		Version:    "test",
 		Principals: fixedPrincipal("user:operator"),
 		Resources:  seededStore(),
@@ -130,7 +130,12 @@ func serverWithCameras(t *testing.T, fleet CameraFleet) *Server {
 		Cameras:    fleet,
 		Stores:     noStorages{},
 		Events:     noEvents{},
-	})
+	}
+	for _, change := range with {
+		change(&config)
+	}
+
+	server, err := New(config)
 	require.NoError(t, err)
 
 	return server

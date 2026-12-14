@@ -378,6 +378,10 @@ addresses, so the browser cannot reach them.
 
 The live view then falls back to a websocket on the page's own port, which
 needs no setting. It stalls more than WebRTC on a network that drops packets.
+A browser plays it only on a page opened over HTTPS. A proxy that sends another
+`Host` than the page's address needs that page's origin in
+`core.api.allowed_origins`.
+
 For WebRTC, set one port and the address of the host, then publish that port:
 
 ```yaml

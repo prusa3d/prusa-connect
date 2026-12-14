@@ -255,7 +255,7 @@ func registerCameras(api huma.API, cfg Config, closing <-chan struct{}) {
 	registerPutCameraSnapshot(api, fleet)
 	registerCameraStream(api, fleet, cfg.Logger, closing)
 	registerCameraWatch(api, fleet)
-	registerCameraLive(api, fleet, cfg.Logger, closing)
+	registerCameraLive(api, fleet, cfg.Origins, cfg.Logger, closing)
 	registerCameraTypes(api, fleet)
 }
 
@@ -406,14 +406,15 @@ func registerCameraWatch(api huma.API, fleet CameraFleet) {
 			"how an H.264 camera is watched in a browser: the elementary stream is repacketised into " +
 			"RTP and nothing is decoded or re-encoded. The server offers no ICE server of its own, " +
 			"because host candidates are enough on the network the camera is on. A camera that emits " +
-			"no H.264 answers 404, the same refusal as one the caller may not see.",
+			"no H.264 answers 404, the same refusal as one the caller may not see. The camera is opened " +
+			"once the browser connects, so a camera that does not answer ends the connection and is " +
+			"not a refusal of this request.",
 		Tags: []string{"cameras"},
 		Errors: []int{
 			http.StatusBadRequest,
 			http.StatusUnauthorized,
 			http.StatusNotFound,
 			http.StatusTooManyRequests,
-			http.StatusBadGateway,
 		},
 		RequestBody:   offerBody(),
 		Responses:     watchResponses(),

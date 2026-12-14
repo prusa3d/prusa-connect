@@ -449,9 +449,10 @@ func (c *cameras) Watch(
 // Live opens one camera's H.264 live view as access units, for a browser that
 // could not connect over WebRTC.
 //
-// It is refused exactly as Watch is, and the camera is opened here, before the
-// socket is upgraded, so a camera that does not answer is a 502 the browser can
-// read and not a socket that closes with no reason.
+// The caller and the camera are refused as Watch refuses them. Unlike Watch,
+// this opens the camera here, before the socket is upgraded, so a camera that
+// does not answer is a 502 the browser can read and not a socket that closes
+// with no reason.
 func (c *cameras) Live(
 	ctx context.Context, principal string, name string,
 ) (httpapi.CameraLive, error) {

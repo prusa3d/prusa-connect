@@ -214,7 +214,7 @@ The server answers `200`:
 
 `GET /api/v1/cameras/{camera}/live`. One camera's live view over a websocket.
 
-Upgrades to a websocket that carries the camera's H.264 stream, for a browser that cannot reach this server over WebRTC: behind a tunnel that carries no UDP, or a container with no published UDP port. Each binary message is one picture: a flag byte, 1 for a keyframe and 0 otherwise, then the access unit in Annex-B framing. The first message is a keyframe, and every keyframe carries the parameter sets. A viewer that falls about a second behind skips to the next keyframe. Nothing is decoded or re-encoded. A camera that emits no H.264 answers 404, the same refusal as one the caller may not see.
+Upgrades to a websocket that carries the camera's H.264 stream, for a browser that cannot reach this server over WebRTC: behind a tunnel that carries no UDP, or a container with no published UDP port. Each binary message is one picture: a flag byte, 1 for a keyframe and 0 otherwise, then the access unit in Annex-B framing. The first message is a keyframe, and every keyframe carries the parameter sets. A viewer that falls about a second behind skips to the next keyframe. Nothing is decoded or re-encoded. A camera that emits no H.264 answers 404, the same refusal as one the caller may not see. A page whose origin is neither the host the request names nor one of the allowed origins answers 403.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
@@ -222,7 +222,7 @@ Upgrades to a websocket that carries the camera's H.264 stream, for a browser th
 
 - credential: bearer token. The client method is `liveCamera`
 - request body: none
-- errors: `101`, `400`, `401`, `404`, `422`, `429`, `500`, `502`, each a [problem document](../../error-codes.md)
+- errors: `101`, `400`, `401`, `403`, `404`, `422`, `429`, `500`, `502`, each a [problem document](../../error-codes.md)
 
 This operation has no sample: a websocket of binary pictures, which no example in a document can show.
 
@@ -334,7 +334,7 @@ This operation has no sample: a multipart stream of those frames, for as long as
 
 `POST /api/v1/cameras/{camera}/webrtc`. One camera's live view over WebRTC.
 
-Takes an SDP offer as application/sdp and answers with an SDP answer that already carries every ICE candidate, so one request completes the negotiation. It is how an H.264 camera is watched in a browser: the elementary stream is repacketised into RTP and nothing is decoded or re-encoded. The server offers no ICE server of its own, because host candidates are enough on the network the camera is on. A camera that emits no H.264 answers 404, the same refusal as one the caller may not see.
+Takes an SDP offer as application/sdp and answers with an SDP answer that already carries every ICE candidate, so one request completes the negotiation. It is how an H.264 camera is watched in a browser: the elementary stream is repacketised into RTP and nothing is decoded or re-encoded. The server offers no ICE server of its own, because host candidates are enough on the network the camera is on. A camera that emits no H.264 answers 404, the same refusal as one the caller may not see. The camera is opened once the browser connects, so a camera that does not answer ends the connection and is not a refusal of this request.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|
@@ -343,7 +343,7 @@ Takes an SDP offer as application/sdp and answers with an SDP answer that alread
 - credential: bearer token. The client method is `watchCamera`
 - request body: `application/octet-stream` (`binary`) or `application/sdp` (`string`), required
 - response `201`: The SDP answer, with the ICE candidates already gathered into it, `application/sdp` (`string`)
-- errors: `400`, `401`, `404`, `422`, `429`, `500`, `502`, each a [problem document](../../error-codes.md)
+- errors: `400`, `401`, `404`, `422`, `429`, `500`, each a [problem document](../../error-codes.md)
 
 #### Sample {#sample-watch-camera}
 

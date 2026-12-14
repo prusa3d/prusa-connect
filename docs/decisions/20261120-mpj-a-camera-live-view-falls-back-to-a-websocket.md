@@ -43,11 +43,12 @@ first try.
    drawn.
 5. A viewer about a second behind skips to the next keyframe, on the server
    and in the browser.
-6. The live socket opens the camera before the upgrade, so its refusals are
-   the same HTTP answers as the WebRTC path's. It refuses an Origin that is not
-   the request's own host.
+6. The live socket opens the camera before the upgrade, so a camera that does
+   not answer is a 502 there. It refuses an Origin that is neither the
+   request's own host nor one of the allowed origins, and logs the refusal.
 7. The WebRTC relay opens the camera only once the browser connects. A view
-   that never connects holds none of the camera's stream slots.
+   that never connects holds none of the camera's stream slots, and a camera
+   that does not answer is no refusal of the offer.
 
 ## enforcement
 

@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -66,10 +68,10 @@ func (f *fedLive) send(t *testing.T, unit string, key bool) {
 	}
 }
 
-func liveServer(t *testing.T, fleet *stubCameras) string {
+func liveServer(t *testing.T, fleet *stubCameras, with ...func(*Config)) string {
 	t.Helper()
 
-	listener := httptest.NewServer(serverWithCameras(t, fleet).Handler())
+	listener := httptest.NewServer(serverWithCameras(t, fleet, with...).Handler())
 	t.Cleanup(listener.Close)
 
 	return "ws" + strings.TrimPrefix(listener.URL, "http") + camerasPath + "/front/live"
@@ -178,6 +180,78 @@ func TestALiveSocketFromAnotherSiteIsRefused(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, answer.StatusCode)
 	require.Eventually(t, camera.closed.Load, liveSettle, 10*time.Millisecond,
 		"the upgrade was refused and the camera stream is still open")
+}
+
+// A proxy that rewrites Host leaves the page's origin unlike the request's
+// host. Listing that origin in the allowed origins opens the socket.
+func TestALiveSocketFromAnAllowedOriginOpens(t *testing.T) {
+	t.Parallel()
+
+	const origin = "https://connect.example"
+
+	url := liveServer(t, &stubCameras{live: newFedLive()}, func(config *Config) {
+		config.Origins = allowing(origin)
+	})
+
+	dialLive(t, url, http.Header{"Origin": {origin}})
+}
+
+// A refused origin is named in the log, so an operator can see why the live
+// view does not play and which origin to allow.
+func TestARefusedLiveSocketOriginIsLogged(t *testing.T) {
+	t.Parallel()
+
+	var logged lockedBuffer
+
+	url := liveServer(t, &stubCameras{live: newFedLive()}, func(config *Config) {
+		config.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+		config.Origins = allowing("https://connect.example")
+	})
+
+	_, answer, err := websocket.DefaultDialer.Dial(url, http.Header{"Origin": {"https://elsewhere.example"}})
+	require.ErrorIs(t, err, websocket.ErrBadHandshake)
+	require.NotNil(t, answer)
+
+	defer func() { _ = answer.Body.Close() }()
+
+	require.Equal(t, http.StatusForbidden, answer.StatusCode)
+	require.Eventually(t, func() bool {
+		return strings.Contains(logged.String(), "https://elsewhere.example")
+	}, liveSettle, 10*time.Millisecond, "the refusal was not logged")
+}
+
+// lockedBuffer is a log a test reads while a handler writes it.
+type lockedBuffer struct {
+	mu      sync.Mutex
+	written strings.Builder
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.written.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.written.String()
+}
+
+// allowing is a list of allowed origins that holds exactly these.
+type allowing string
+
+func (a allowing) Any() bool                 { return true }
+func (a allowing) Allows(origin string) bool { return origin == string(a) }
+
+func (a allowing) AllowedOrigins(context.Context) (AllowedOriginList, error) {
+	return AllowedOriginList{}, nil
+}
+
+func (a allowing) SetAllowedOrigins(context.Context, []string, Precondition) (AllowedOriginList, error) {
+	return AllowedOriginList{}, nil
 }
 
 // A viewer that falls behind skips to the next keyframe. The pictures between
