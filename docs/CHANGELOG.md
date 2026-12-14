@@ -109,7 +109,7 @@ file per change, and the release files it here under its own version.
 - On an encrypted install the add-printer page and the Automatic address give printers the scheme and port of their own listener instead of the web app's. A page opened at a VPN tunnel, Docker or VM address offers the server's network address, and only a network address is offered to replace a stale one.
 - A refused sign-in says to ask an administrator for a new password when the password is forgotten, in plain words. It used to say that an administrator sets a new password for an account whose password nobody has.
 - A camera that has no still picture yet, such as one that only streams, no longer shows "Camera image could not be loaded".
-- A folder made from this server and then deleted on the printer, for example through PrusaLink, now leaves the printer's file list. It stayed listed, also after a refresh, until its parent folder was read again.
+- A folder made from this server no longer stays in the printer's file list once it is deleted on the printer, such as through PrusaLink. It stayed listed, also after a refresh, until its parent folder was read again.
 - A request that a reverse proxy refuses with a 413 and no error code, such as an upload over its body limit, now names the proxy setting to raise. It used to show `HTTP 413`.
 - The question a file dropped on a printer page asks no longer shows "Send 0 files" and "Copy to printer" while it closes.
 - Switching to another tab or printer while a camera's live view plays no longer replaces the page with an error, and the live view is stopped.
