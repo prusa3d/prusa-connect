@@ -4,6 +4,11 @@ export { AccessGrants, accessKey } from './access-grants.svelte';
 export { AppPairingReview, type AppPairingOutcome } from './app-pairing.svelte';
 export { AppSettings, UI_DEFAULTS } from './app-settings.svelte';
 export {
+  type GroupHolding,
+  type GroupReach,
+  PrinterGroups,
+} from './printer-groups.svelte';
+export {
   Cameras,
   type CamerasOptions,
   createCameras,
@@ -254,6 +259,12 @@ export {
   readDeviceGrants,
   readSubjectGrants,
 } from './services/grants';
+export {
+  GROUP_ROLES,
+  type GroupRole,
+  type PrinterGroup,
+  type PrinterGroupsClient,
+} from './services/printer-groups';
 export {
   type AllowedOrigin,
   type AllowedOriginsClient,
