@@ -257,6 +257,14 @@ const CodeDenied = 5004
 
 CodeDenied is the wire code of ErrDenied.
 
+### `CodeDeletePartial` {#storageapi-codedeletepartial}
+
+```go
+const CodeDeletePartial = 5006
+```
+
+CodeDeletePartial is the wire code of ErrDeletePartial.
+
 ### `CodeShortWrite` {#storageapi-codeshortwrite}
 
 ```go
@@ -281,6 +289,14 @@ const HostFailed = "storageapi: the host could not answer"
 
 HostFailed is the message a module gets when a call failed inside the host. The text is fixed so that host internals do not reach a module.
 
+### `MaxDeletePaths` {#storageapi-maxdeletepaths}
+
+```go
+const MaxDeletePaths = 1000
+```
+
+MaxDeletePaths is the most paths one delete names. It is the bound of the HTTP batch delete, and a caller with more sends several calls.
+
 ### `MaxWriteBytes` {#storageapi-maxwritebytes}
 
 ```go
@@ -288,6 +304,14 @@ const MaxWriteBytes int64 = 4 << 30
 ```
 
 MaxWriteBytes is the largest file one write puts into a storage.
+
+### `MethodDelete` {#storageapi-methoddelete}
+
+```go
+const MethodDelete wirerpc.Method = "storage.delete"
+```
+
+MethodDelete removes files from a storage. It removes files only: a path that names a folder or a link is refused with ErrInvalidPath, and the call then removes nothing. A path that names no file counts as removed, so two callers cleaning the same folder do not fail each other.
 
 ### `MethodMove` {#storageapi-methodmove}
 
@@ -632,6 +656,14 @@ func NewClient(conn Caller) *Client
 
 NewClient returns a client over a module's session with the host. A host that serves no storage answers the first call with CodeMethodNotFound.
 
+#### `Client.Delete` {#storageapi-client-delete}
+
+```go
+func (c *Client) Delete(ctx context.Context, params DeleteParams) error
+```
+
+Delete removes files from a storage. It needs the write\_storage permission, and read\_storage to tell a file from a folder. The deletes are not one atomic step: an ErrDeletePartial answer means some files stayed and the ones removed stay removed. List the folder and send what remains.
+
 #### `Client.Fetch` {#storageapi-client-fetch}
 
 ```go
@@ -729,6 +761,30 @@ func (d *Declarations) Sealed() bool
 ```
 
 Sealed reports whether the list has been drained.
+
+### `DeleteParams` {#storageapi-deleteparams}
+
+```go
+type DeleteParams struct {
+    // Principal is who the call is made for, and empty for the module's own
+    // work.
+    Principal string `json:"principal,omitempty"`
+
+    Storage string `json:"storage"`
+    // Paths are the files to remove, each relative to the storage's root.
+    Paths []string `json:"paths"`
+}
+```
+
+DeleteParams is the parameters of MethodDelete.
+
+#### `DeleteParams.Validate` {#storageapi-deleteparams-validate}
+
+```go
+func (p DeleteParams) Validate() error
+```
+
+Validate checks one delete against the limits of this contract.
 
 ### `ExtensionPolicy` {#storageapi-extensionpolicy}
 
@@ -835,6 +891,9 @@ type Files interface {
     // Move publishes a file of the module's print folder under params.Path
     // and then deletes it from the folder.
     Move(ctx context.Context, params MoveParams) (Written, error)
+    // Delete removes the files params.Paths names, and refuses a folder or a
+    // link before it removes anything.
+    Delete(ctx context.Context, params DeleteParams) (struct{}, error)
 }
 ```
 

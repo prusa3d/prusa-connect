@@ -84,6 +84,10 @@ func (h heldFile) Move(context.Context, storageapi.MoveParams) (storageapi.Writt
 	return storageapi.Written{}, storageapi.ErrDenied
 }
 
+func (h heldFile) Delete(context.Context, storageapi.DeleteParams) (struct{}, error) {
+	return struct{}{}, storageapi.ErrDenied
+}
+
 // List refuses: a held file is one file and no folder.
 func (h heldFile) List(context.Context, storageapi.ListParams) (storageapi.Listing, error) {
 	return storageapi.Listing{}, storageapi.ErrNoFile
