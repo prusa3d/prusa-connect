@@ -505,6 +505,8 @@ state tree:
 | `chamber.fan_1_rpm`, `chamber.fan_2_rpm` | `/chamber/fan_1_rpm`, `/chamber/fan_2_rpm` | |
 | `chamber.led_intensity` | `/chamber/led_intensity` | percent |
 | `enclosure.temp` | `/temperature/chamber` | XL with its enclosure on; whole degrees |
+| `enclosure.fan_rpm` | `/enclosure/fan_rpm` | revolutions per minute; 0 means stopped |
+| `enclosure.time_in_use` | `/enclosure/filter_time_used_s` | seconds of filter use |
 
 The chamber has fans and no heater. A target is the temperature the fans hold
 the air under, and only while they run on their own. Firmware 7.0.0 and later
@@ -544,7 +546,11 @@ or light with the next full frame, after up to five minutes. The driver writes
 only what the printer reports.
 
 An XL sends the enclosure block only while the enclosure is on. A full frame,
-one that carries `temp_bed`, with neither block removes the chamber reading.
+one that carries `temp_bed`, with neither block removes the chamber reading and both
+enclosure readings. A reduced frame keeps them. A temperature of 0 removes
+only the temperature. The fan speed and filter counter can both read 0.
+Each takes an unsigned 32-bit integer. A missing or invalid field in the
+block leaves its previous value in place.
 
 Example chamber object:
 

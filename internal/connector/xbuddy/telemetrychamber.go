@@ -3,6 +3,7 @@ package xbuddy
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 )
@@ -12,6 +13,11 @@ import (
 const (
 	chamberTempPath   = "/temperature/chamber"
 	chamberTargetPath = "/temperature/chamber_target"
+)
+
+const (
+	enclosureFanPath = "/enclosure/fan_rpm"
+	filterTimePath   = "/enclosure/filter_time_used_s"
 )
 
 // chamberPaths is where the rest of a chamber block lands. Each key keeps the
@@ -72,16 +78,50 @@ func (s *Session) reportChamber(fields map[string]json.RawMessage) {
 	}
 
 	if raw, present := fields["enclosure"]; present {
-		if temp, said := chamberBlock(raw)["temp"]; said {
+		block := chamberBlock(raw)
+		if temp, said := block["temp"]; said {
 			s.reportChamberReading(readingOrNull(temp))
 		}
+
+		s.reportEnclosureValue(enclosureFanPath, block["fan_rpm"], &s.enclosureFanReported)
+		s.reportEnclosureValue(filterTimePath, block["time_in_use"], &s.filterTimeReported)
 
 		return
 	}
 
-	if _, full := fields["temp_bed"]; full && s.chamberReported {
+	if _, full := fields["temp_bed"]; full {
+		s.clearChamberReadings()
+	}
+}
+
+func (s *Session) clearChamberReadings() {
+	if s.chamberReported {
 		s.reportChamberReading(nullValue)
 	}
+
+	if s.enclosureFanReported {
+		s.report(connectorapi.StatePatch{Path: enclosureFanPath, Value: nullValue})
+		s.enclosureFanReported = false
+	}
+
+	if s.filterTimeReported {
+		s.report(connectorapi.StatePatch{Path: filterTimePath, Value: nullValue})
+		s.filterTimeReported = false
+	}
+}
+
+// Zero is a valid fan speed and a valid filter time after a filter change.
+func (s *Session) reportEnclosureValue(path string, value json.RawMessage, reported *bool) {
+	if len(value) == 0 {
+		return
+	}
+
+	if _, err := strconv.ParseUint(string(value), 10, 32); err != nil {
+		return
+	}
+
+	s.report(connectorapi.StatePatch{Path: path, Value: value})
+	*reported = true
 }
 
 // reportChamberReading writes the chamber's reading and remembers whether one

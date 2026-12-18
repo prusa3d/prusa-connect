@@ -269,6 +269,9 @@ type Session struct {
 	// chamberReported is whether the chamber reading in the tree is one this
 	// session wrote. Only the telemetry dispatch reads and writes it.
 	chamberReported bool
+	// The XL can report these two values even when it has no temperature reading.
+	enclosureFanReported bool
+	filterTimeReported   bool
 	// storagesReported is whether the connection held now has answered an
 	// INFO, and storagesChanged wakes a reader when an INFO moves either.
 	storagesReported bool

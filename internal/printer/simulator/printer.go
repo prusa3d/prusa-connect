@@ -242,8 +242,8 @@ type Printer struct {
 	asked map[string]int
 	// chamber is the enclosure of a machine with one. See chamber.go.
 	chamber chamber
-	// blocksSent is the chamber and enclosure blocks as last sent, and
-	// blocksSession the connection they were sent on. See sendChanged.
+	// blocksSent holds the last chamber block sent, and
+	// blocksSession records which connection carried it. See sendChanged.
 	blocksSent    map[string]string
 	blocksSession uint64
 	// filament is the filament of each tool that holds one, by tree id, and
