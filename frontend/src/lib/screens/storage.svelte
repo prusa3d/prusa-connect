@@ -6,6 +6,7 @@
     type StorageRow,
     type StorageRowFold,
   } from '@prusa/connect-ui/shell';
+  import { FLASH_VERB } from '@prusa/connect-ui/data';
   import { describeFault, translateFor } from '@prusa/connect-ui/i18n';
   import { ABOVE_ROW_LINK, FaultAlert } from '@prusa/connect-ui/primitives';
   import { fileRefOf, SlotActions } from '@prusa/connect-ui/slots';
@@ -111,6 +112,12 @@
     onPrint={ctx.print}
     onPrinted={(printers: readonly string[]) => {
       ctx.go(printedHref(printers));
+    }}
+    onFlash={ctx.flash}
+    flashStates={(kind: string) =>
+      ctx.deviceStates.statesAccepting([kind], FLASH_VERB)}
+    onFlashed={(printer: string) => {
+      ctx.go(printedHref([printer]));
     }}
   />
 

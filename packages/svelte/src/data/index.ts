@@ -338,6 +338,11 @@ export {
   startPrint,
 } from './services/print';
 export {
+  FLASH_VERB,
+  type FlashClient,
+  flashStoredFile,
+} from './services/flash';
+export {
   type GcodeClient,
   gcodeLines,
   type GcodeOutcome,

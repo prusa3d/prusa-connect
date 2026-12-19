@@ -1,5 +1,6 @@
 <!-- The files in the open folder. -->
 <script lang="ts">
+  import HardDriveDownloadIcon from '@lucide/svelte/icons/hard-drive-download';
   import PlayIcon from '@lucide/svelte/icons/play';
   import type { Snippet } from 'svelte';
 
@@ -43,6 +44,7 @@
     Switch,
     SORT_DIRECTION,
   } from '../../primitives';
+  import { isFirmwareName } from '../printer-detail/files/presentation';
   import { baseName } from './presentation';
   import fileIcon from './assets/file.svg';
   import folderIcon from './assets/folder.svg';
@@ -68,6 +70,7 @@
     query,
     writable,
     printable,
+    flashable = false,
     selection,
     shows,
     thumbnailOf,
@@ -77,6 +80,7 @@
     sharing,
     onOpen,
     onPrint,
+    onFlash,
     onRename,
     onDelete,
     onClearSearch,
@@ -91,6 +95,8 @@
     query: string;
     writable: boolean;
     printable: boolean;
+    /** True where a firmware image may be flashed: a printer flashes, and a call to make. */
+    flashable?: boolean;
     /** The paths of the ticked rows. */
     selection: Selection<string>;
     shows: (field: StorageFieldId) => boolean;
@@ -108,6 +114,7 @@
     sharing?: FolderSharing | undefined;
     onOpen: (path: string) => void;
     onPrint: (entry: StorageRow) => void;
+    onFlash?: ((entry: StorageRow) => void) | undefined;
     onRename: (entry: StorageRow) => void;
     onDelete: (entry: StorageRow) => void;
     onClearSearch: () => void;
@@ -149,6 +156,12 @@
 
   const printsFrom = (entry: StorageRow): boolean =>
     printable && !entry.folder && isPrintFile(entry.name);
+
+  const flashesFrom = (entry: StorageRow): boolean =>
+    flashable &&
+    onFlash !== undefined &&
+    !entry.folder &&
+    isFirmwareName(entry.name);
 </script>
 
 {#snippet column(field: 'name' | 'size' | 'modified', className?: string)}
@@ -182,6 +195,24 @@
       <PlayIcon aria-hidden="true" />
       <span class="hidden @2xl/storage-files:inline"
         >{t('fileDetail.action.print')}</span
+      >
+    </Button>
+  {/if}
+  {#if flashesFrom(entry)}
+    <!-- A firmware image is never a print file, so a row has one or the other. -->
+    <Button
+      size="sm"
+      class={[folded, ABOVE_ROW_LINK]}
+      aria-label={t('storage.flashFor', {
+        name: entry.name,
+      })}
+      onclick={() => {
+        onFlash?.(entry);
+      }}
+    >
+      <HardDriveDownloadIcon aria-hidden="true" />
+      <span class="hidden @2xl/storage-files:inline"
+        >{t('storage.action.flash')}</span
       >
     </Button>
   {/if}
@@ -317,6 +348,12 @@
               <DropdownMenuItem onSelect={() => onPrint(entry)}>
                 <PlayIcon aria-hidden="true" />
                 {t('fileDetail.action.print')}
+              </DropdownMenuItem>
+            {/if}
+            {#if flashesFrom(entry)}
+              <DropdownMenuItem onSelect={() => onFlash?.(entry)}>
+                <HardDriveDownloadIcon aria-hidden="true" />
+                {t('storage.action.flash')}
               </DropdownMenuItem>
             {/if}
             {#if sharesHere(entry)}
@@ -471,7 +508,10 @@
               {/if}
               {@render printAction(entry)}
               {@const folding =
-                writable || printsFrom(entry) || sharesHere(entry)}
+                writable ||
+                printsFrom(entry) ||
+                flashesFrom(entry) ||
+                sharesHere(entry)}
               {#if fileActions && storageName !== undefined && !entry.folder}
                 <!-- A module's menu takes the row's acts, so the row has one
                      kebab. -->
