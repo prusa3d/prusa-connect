@@ -350,6 +350,7 @@ export {
   type ConnectLogoShape,
   type ConnectLogoSize,
 } from './connect-logo';
+export { MaterialArt, type MaterialArtProps } from './material-art';
 export {
   MaterialSwatch,
   type MaterialSwatchProps,
