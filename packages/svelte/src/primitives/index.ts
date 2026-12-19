@@ -355,6 +355,12 @@ export {
   type MaterialSwatchProps,
   type SwatchMaterial,
 } from './material-swatch';
+export {
+  ModelViewer,
+  type ModelViewerProps,
+  type ViewerMesh,
+  type ViewerRgb,
+} from './model-viewer';
 export { type NavTab, NavTabs, type NavTabsProps } from './nav-tabs';
 export { NoLongerHere, type NoLongerHereProps } from './no-longer-here';
 export {
