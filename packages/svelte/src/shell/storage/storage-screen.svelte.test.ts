@@ -1538,6 +1538,27 @@ describe('StorageScreen firmware', () => {
       .not.toBeInTheDocument();
   });
 
+  // A firmware image has no picture, so its row shows the chip in place of
+  // the plain file glyph, with or without a printer to flash.
+  it('marks a firmware image with the chip glyph', async () => {
+    const { container } = await render(StorageScreen, {
+      props: { storage: source({ entries: firmware }), store },
+    });
+
+    await expect.element(page.getByText('COREONE_6.4.0.bbf')).toBeVisible();
+    const rowOf = (name: string): Element | undefined =>
+      [...container.querySelectorAll('tr')].find((row) =>
+        row.textContent.includes(name),
+      );
+    const glyph = '[data-slot="firmware-glyph"]';
+    expect(rowOf('COREONE_6.4.0.bbf')?.querySelector(glyph)).toBeInstanceOf(
+      SVGElement,
+    );
+    const print = rowOf('gasket_set_tpu.bgcode');
+    expect(print).toBeInstanceOf(HTMLTableRowElement);
+    expect(print?.querySelector(glyph)).toBeNull();
+  });
+
   it('flashes the image on the one printer that can, and says so', async () => {
     const sent: FlashRequest[] = [];
     const onFlashed = vi.fn();

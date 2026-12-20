@@ -13,8 +13,6 @@
   nothing.
 -->
 <script lang="ts">
-  import FileCogIcon from '@lucide/svelte/icons/file-cog';
-
   import { faultOf } from '../../data/fault';
   import { runningTransferOf } from '../../data/running-transfers.svelte';
   import { FILE_NAME_TAKEN, refusalOf } from '../../data/services/print';
@@ -50,6 +48,7 @@
   import type { PrintTarget } from '../print-picker';
   import { printPhaseOf } from '../print-picker/presentation';
   import { stateBadgeVariant } from '../printers/presentation';
+  import FirmwareGlyph from './firmware-glyph.svelte';
   import { flashTargetsOf } from './flash-targets';
   import StorageFlashTaken from './storage-flash-taken.svelte';
   import type { StorageFlashDialogProps } from './types';
@@ -199,7 +198,7 @@
     <div data-slot="dialog-body" class={['flex flex-col gap-4', DIALOG_BODY]}>
       {#if file}
         <div class="flex items-center gap-3">
-          <FileThumbnail name={file.name} glyph={FileCogIcon} />
+          <FileThumbnail name={file.name} glyph={FirmwareGlyph} />
           <span class="min-w-0 font-mono text-sm break-all">{file.name}</span>
         </div>
       {/if}

@@ -2,6 +2,7 @@
 <script lang="ts">
   import HardDriveDownloadIcon from '@lucide/svelte/icons/hard-drive-download';
   import PlayIcon from '@lucide/svelte/icons/play';
+  import type { LucideIcon } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
 
   import InboxIcon from '@lucide/svelte/icons/inbox';
@@ -47,6 +48,7 @@
   import { isFirmwareName } from '../printer-detail/files/presentation';
   import { baseName } from './presentation';
   import fileIcon from './assets/file.svg';
+  import FirmwareGlyph from './firmware-glyph.svelte';
   import folderIcon from './assets/folder.svg';
   import type {
     FolderSharing,
@@ -57,6 +59,14 @@
 
   const iconSrcFor = (entry: StorageRow): string =>
     entry.folder ? folderIcon : fileIcon;
+
+  /** A firmware image gets the chip, every other row its file or folder. */
+  const glyphOf = (
+    entry: StorageRow,
+  ): { glyph: LucideIcon } | { glyphSrc: string } =>
+    !entry.folder && isFirmwareName(entry.name)
+      ? { glyph: FirmwareGlyph }
+      : { glyphSrc: iconSrcFor(entry) };
 
   const FILE_WIDTHS = ['w-36', 'w-44', 'w-52', 'w-60'];
 
@@ -231,7 +241,7 @@
     <FileThumbnail
       name={entry.name}
       thumbnailUrl={thumbnailOf(entry)}
-      glyphSrc={iconSrcFor(entry)}
+      {...glyphOf(entry)}
       size="wide"
       radius="none"
       class="w-full"
@@ -403,7 +413,7 @@
                 <FileThumbnail
                   name={entry.name}
                   thumbnailUrl={thumbnailOf(entry)}
-                  glyphSrc={iconSrcFor(entry)}
+                  {...glyphOf(entry)}
                   size={entry.folder ? 'md' : 'wide'}
                   class={entry.folder
                     ? '@max-sm/storage-files:hidden'
