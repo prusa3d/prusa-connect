@@ -30,7 +30,7 @@ first try.
 1. An H.264 live view tries WebRTC first. It falls back to the live socket,
    `GET /api/v1/cameras/{camera}/live`, when the connection is not up five
    seconds after the answer. It does the same when a connected view draws no
-   picture for ten seconds, and when the connection fails later.
+   picture for twenty-five seconds, and when the connection fails later.
 2. Once one view has missed the five seconds of rule 1, every later view in
    that browser tab goes to the live socket first, after a reload too. The
    server's candidates are the same for every camera, so the next view would

@@ -93,7 +93,7 @@ describe('WebrtcSession', () => {
     const { connection, failures } = await answered();
 
     connection.turn('connected');
-    await vi.advanceTimersByTimeAsync(9999);
+    await vi.advanceTimersByTimeAsync(24_999);
     expect(failures).toEqual([]);
     await vi.advanceTimersByTimeAsync(1);
     expect(failures).toEqual([false]);
@@ -108,7 +108,7 @@ describe('WebrtcSession', () => {
     expect(session.ended).toBe(false);
 
     session.adopt(viewer);
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(25_000);
     expect(failures).toEqual([false]);
   });
 });

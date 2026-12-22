@@ -867,11 +867,11 @@ describe('PrinterCamerasPanel', () => {
       .poll(() => cardOf('shelf-cam')?.querySelector('video')?.videoWidth)
       .toBeGreaterThan(0);
 
-    await pause(11_000);
+    await pause(26_000);
 
     expect(sockets).toEqual([]);
     expect(cardOf('shelf-cam')?.querySelector('video')).not.toBeNull();
-  }, 30_000);
+  }, 45_000);
 
   it('gives up on a connected view with no picture, and tries WebRTC again', async () => {
     const sockets: string[] = [];
@@ -894,11 +894,11 @@ describe('PrinterCamerasPanel', () => {
     cardOf('shelf-cam')?.scrollIntoView();
 
     await expect
-      .poll(() => sockets, { timeout: 20_000 })
+      .poll(() => sockets, { timeout: 35_000 })
       .toEqual(['shelf-cam']);
     await page.getByRole('button', { name: 'Play shelf-cam live' }).click();
     await expect.poll(() => offers).toBe(2);
-  }, 30_000);
+  }, 50_000);
 
   it('names HTTPS where a page without it cannot play the live socket', async () => {
     vi.stubGlobal('VideoDecoder', undefined);

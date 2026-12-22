@@ -25,7 +25,7 @@ const CONNECT_MS = 5000;
 // How long a picture that is shown may wait for its first frame once the
 // connection is up. The server opens the camera in this time, and the camera
 // sends its next keyframe.
-const PICTURE_MS = 10_000;
+const PICTURE_MS = 25_000;
 
 const gathered = (connection: RTCPeerConnection): Promise<void> =>
   new Promise((resolve) => {
