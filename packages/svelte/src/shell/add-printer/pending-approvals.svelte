@@ -20,6 +20,7 @@
     Button,
     ConfirmDialog,
     DataRow,
+    PrinterIcon,
     RowList,
     Table,
     TableBody,
@@ -30,6 +31,7 @@
     TableRow,
     type DataRowValue,
   } from '../../primitives';
+  import { printerModelOf } from '../printers/presentation';
   import { formatFingerprint } from './presentation';
   import type { PendingPrinter } from './types';
 
@@ -67,6 +69,16 @@
   ];
 </script>
 
+<!-- The same drawing the waiting step's card shows, so a printer keeps its
+     picture when the guide moves on and lists it here. -->
+{#snippet picture(entry: PendingPrinter, size: string)}
+  <PrinterIcon
+    model={printerModelOf(entry.icon ?? entry.model ?? '')}
+    reported={entry.reported}
+    class={size}
+  />
+{/snippet}
+
 <div class="@container/pending-approvals">
   <div class="hidden @[66rem]/pending-approvals:block">
     <Table>
@@ -88,9 +100,12 @@
         {#each pending as entry (entry.code)}
           <TableRow>
             <TableCell>
-              <span class="text-sm font-medium text-foreground">
-                {nameOf(entry)}
-              </span>
+              <div class="flex items-center gap-3">
+                {@render picture(entry, 'size-11')}
+                <span class="text-sm font-medium text-foreground">
+                  {nameOf(entry)}
+                </span>
+              </div>
             </TableCell>
             <TableCell class="whitespace-nowrap">
               <span class={COMPARE}>{entry.code}</span>
@@ -171,7 +186,11 @@
             class="border-b-0"
             wrapValues
             secondaryValues={secondaries(entry, comparePair)}
-          />
+          >
+            {#snippet leading()}
+              {@render picture(entry, 'size-14')}
+            {/snippet}
+          </DataRow>
           <!-- Their own row under the facts, not `DataRow`'s inline `actions`
                slot: two 44px buttons beside a row this narrow crowd the code
                and the fingerprint down to a few visible characters. A basis

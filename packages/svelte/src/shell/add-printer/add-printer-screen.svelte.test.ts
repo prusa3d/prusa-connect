@@ -409,6 +409,41 @@ describe('AddPrinterScreen', () => {
       .toBeVisible();
   });
 
+  // Once one printer joins, the guide moves to its last step and the others
+  // are listed above it. That list drew no picture, so approving one printer
+  // took the pictures of the rest away.
+  it('keeps the picture of a printer still asking once another one joins', async () => {
+    const { rerender } = await render(AddPrinterScreen, {
+      props: screen({ pending, initialStep: 'waiting' }),
+    });
+    const core = page.getByRole('img', { name: 'Prusa CORE One' });
+    await expect.element(core).toBeVisible();
+    const drawn = core.element().getAttribute('src');
+
+    await rerender(
+      screen({
+        initialStep: 'waiting',
+        pending: pending.slice(1),
+        joined: [
+          {
+            deviceId: 'd-1',
+            name: 'MK4S CZPX',
+            model: 'MK4S',
+            href: '/printers/d-1',
+          },
+        ],
+      }),
+    );
+    await expect
+      .element(
+        page.getByRole('heading', { name: 'Printers waiting for approval' }),
+      )
+      .toBeVisible();
+
+    await expect.element(core).toBeVisible();
+    expect(core.element().getAttribute('src')).toBe(drawn);
+  });
+
   it('asks before a rejection, and drops nothing until the answer', async () => {
     const rejected: string[] = [];
     await render(AddPrinterScreen, {
