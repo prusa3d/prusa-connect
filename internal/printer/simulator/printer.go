@@ -58,9 +58,14 @@ type Storage struct {
 
 // Config is one simulated printer.
 type Config struct {
-	// Model is the printer model, matched against the capability profiles
-	// without regard to case. Required.
+	// Model is the printer model, by its profile's name or its firmware's, as
+	// ModelByName matches it. Required.
 	Model string
+	// ReportedModel is the name the printer sends in the User-Agent-Printer
+	// header in place of its firmware's own. Nothing else changes: the printer
+	// keeps its model's device type code, commands, serial and fingerprint.
+	// Empty means the firmware's own name. It does not go with PrinterType.
+	ReportedModel string
 	// Serial is the serial number registration carries as sn. Derived from the
 	// model when empty.
 	Serial string
@@ -326,6 +331,11 @@ func New(cfg Config) (*Printer, error) {
 		return nil, err
 	}
 
+	cfg.ReportedModel, err = reportedModel(cfg, model)
+	if err != nil {
+		return nil, err
+	}
+
 	cfg = withDefaults(cfg, model)
 
 	online := make(chan struct{})
@@ -379,6 +389,10 @@ func (p *Printer) printerType() string {
 
 // Model returns the wire vocabulary this printer answers with.
 func (p *Printer) Model() Model { return p.model }
+
+// ReportedModel is the name the printer sends in the User-Agent-Printer header,
+// and empty for a printer given a PrinterType, which sends none.
+func (p *Printer) ReportedModel() string { return p.cfg.ReportedModel }
 
 // Token returns the token registration produced, empty before it has.
 func (p *Printer) Token() string {
@@ -567,8 +581,8 @@ func (p *Printer) connect(ctx context.Context) (*websocket.Conn, error) {
 	header := http.Header{}
 	header.Set("Fingerprint", p.cfg.Fingerprint)
 	header.Set("Token", token)
-	if p.cfg.PrinterType == "" {
-		header.Set("User-Agent-Printer", p.model.Name)
+	if p.cfg.ReportedModel != "" {
+		header.Set("User-Agent-Printer", p.cfg.ReportedModel)
 	}
 	header.Set("User-Agent-Version", p.cfg.Firmware)
 

@@ -52,7 +52,7 @@ const mount = "/api/v1/modules/com.github.aux.prusa3d.prusaslicer2-connector"
 
 // The demo's printer models the checks use.
 const (
-	modelCoreOne = "CoreOne"
+	modelCoreOne = "COREONE"
 	modelMK4S    = "MK4S"
 	modelXL      = "XL"
 )

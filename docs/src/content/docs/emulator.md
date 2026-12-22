@@ -116,8 +116,9 @@ its own. Delete its file and restart `printersim` to register it.
 | flag | does |
 |---|---|
 | `-url` | the server to connect to. Default `http://localhost:8080` |
-| `-model` | the printer model. Default `MK4` |
+| `-model` | the printer model, by [either of its names](#which-models-it-can-be). Default `MK4` |
 | `-models` | print every model and exit |
+| `-reported-model` | the model name to report in place of the firmware's own. See [the reported name](#the-name-a-model-reports) |
 | `-firmware` | the firmware label to report. Default the profile's floor |
 | `-serial` | the serial number prefix. Default `SIM` |
 | `-count` | how many printers to run. Default 1 |
@@ -283,10 +284,38 @@ printer the `answer` field is absent.
 
 ## Which models it can be
 
-Run `go run ./tools/printersim -models` to print the list. The simulator holds
-no model of its own. Every model, firmware floor and capability comes from the
-capability profile data the server itself reads. A model added there is a model
-the simulator can be on the next build.
+Run `go run ./tools/printersim -models` to print the list. Every model,
+firmware floor and capability comes from the capability profile data the server
+itself reads. A model added there also needs a row in the simulator's table of
+firmware names, and a test fails until it has one.
+
+### The name a model reports
+
+A printer tells the server its model in the `User-Agent-Printer` header, and
+`GET /api/v1/devices` returns that name as `model`. The simulator reports the
+name the real firmware does. For five models that is not the name of their
+capability profile:
+
+| profile | firmware reports |
+|---|---|
+| `CoreOne` | `COREONE` |
+| `CoreOneL` | `COREONEL` |
+| `CoreOne_INDX` | `COREONEINDX` |
+| `CoreOneL_INDX` | `COREONEL-INDX` |
+| `IX` | `iX` |
+
+`-model` takes either name, and ignores case and punctuation.
+
+To see what a program does with another name, set it with `-reported-model`:
+
+```bash
+go run ./tools/printersim -url http://127.0.0.1:8080 -model COREONEINDX -reported-model COREONE_INDX
+```
+
+Only the name changes. The printer keeps its serial number, its device type
+code and its commands, and a token saved with `-state` still works. The server
+chooses the capability profile by the reported name, so a name it does not know
+matches none.
 
 ## What it does on the wire
 

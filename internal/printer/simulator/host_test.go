@@ -48,9 +48,27 @@ type host struct {
 	pending map[string]int
 	conns   map[string]*websocket.Conn
 	queued  map[string][][]byte
+	// reported is what each printer said it is, by fingerprint.
+	reported map[string]reported
 
 	readers sync.WaitGroup
 	serving sync.WaitGroup
+}
+
+// reported is how one printer named itself: the device type code of its
+// registration, and the User-Agent-Printer header of its websocket request. A
+// printer that sent no such header has a nil models.
+type reported struct {
+	typeCode string
+	models   []string
+}
+
+// reportedBy returns what a printer said it is.
+func (h *host) reportedBy(fingerprint string) reported {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	return h.reported[fingerprint]
 }
 
 // newHost starts a host on an in-memory listener. Nothing here touches a real
@@ -66,6 +84,7 @@ func newHost(t *testing.T) *host {
 		pending:   map[string]int{},
 		conns:     map[string]*websocket.Conn{},
 		queued:    map[string][][]byte{},
+		reported:  map[string]reported{},
 	}
 
 	h.server = &http.Server{Handler: h, ReadHeaderTimeout: 5 * time.Second}
@@ -232,6 +251,10 @@ func (h *host) handleRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		h.mu.Lock()
+		h.reported[body.Fingerprint] = reported{typeCode: body.PrinterType}
+		h.mu.Unlock()
+
 		// The code carries the fingerprint so the poll can find the row again
 		// without a second map.
 		w.Header().Set("Code", "CODE-"+body.Fingerprint)
@@ -285,6 +308,10 @@ func (h *host) handleWebsocket(w http.ResponseWriter, r *http.Request) {
 	h.conns[fingerprint] = conn
 	drain := h.queued[fingerprint]
 	h.queued[fingerprint] = nil
+
+	said := h.reported[fingerprint]
+	said.models = r.Header.Values("User-Agent-Printer")
+	h.reported[fingerprint] = said
 	h.mu.Unlock()
 
 	// Reading starts before anything is written. A server that writes to a

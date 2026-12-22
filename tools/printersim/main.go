@@ -14,6 +14,7 @@
 //	printersim -models
 //	printersim -url http://localhost:8080 -model MK4 -count 400
 //	printersim -count 4 -cameras=false
+//	printersim -model COREONEINDX -reported-model COREONE_INDX
 //	printersim -model COREONE -tagged
 //	printersim -model MK4S -mmu
 //	printersim -model XL -filament PETG
@@ -67,6 +68,7 @@ type options struct {
 	mmu      bool
 	state    string
 	filament string
+	reported string
 }
 
 func main() {
@@ -140,6 +142,7 @@ func run() error {
 	log.InfoContext(ctx, "starting simulated printers",
 		slog.Int("count", len(printers)),
 		slog.String("model", printers[0].Model().Name),
+		slog.String("reported_model", printers[0].ReportedModel()),
 		slog.String("device_type_id", printers[0].Model().DeviceTypeID),
 		slog.Int("commands", len(printers[0].Model().Commands)),
 		slog.String("server", opts.url))
@@ -155,7 +158,9 @@ func parse() options {
 	var opts options
 
 	flag.StringVar(&opts.url, "url", "http://localhost:8080", "the server to connect to")
-	flag.StringVar(&opts.model, "model", "MK4", "printer model, one of -models")
+	flag.StringVar(&opts.model, "model", "MK4", "printer model, one of -models or the name its firmware reports")
+	flag.StringVar(&opts.reported, "reported-model", "",
+		"report this model name to the server in place of the firmware's own, and change nothing else")
 	flag.StringVar(&opts.firmware, "firmware", "", "firmware label to report, defaults to the profile floor")
 	flag.StringVar(&opts.serial, "serial", "SIM", "serial number prefix")
 	flag.IntVar(&opts.count, "count", 1, "how many printers to run")
@@ -264,6 +269,7 @@ func build(opts options, log *slog.Logger) ([]*simulator.Printer, error) {
 	for i := range opts.count {
 		printer, err := simulator.New(simulator.Config{
 			Model:            opts.model,
+			ReportedModel:    opts.reported,
 			Serial:           fmt.Sprintf("%s-%04d", opts.serial, i),
 			Firmware:         opts.firmware,
 			BaseURL:          opts.url,
