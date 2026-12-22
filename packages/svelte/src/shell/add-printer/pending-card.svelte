@@ -6,23 +6,16 @@
 -->
 <script lang="ts">
   import CheckIcon from '@lucide/svelte/icons/check';
-  import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
   import XIcon from '@lucide/svelte/icons/x';
 
   import { t } from '../../i18n';
-  import {
-    Alert,
-    AlertDescription,
-    AlertTitle,
-    Button,
-    PrinterIcon,
-    Spinner,
-  } from '../../primitives';
+  import { Button, PrinterIcon, Spinner } from '../../primitives';
   import {
     printerModelOf,
     printerModelLabelOf,
   } from '../printers/presentation';
   import { formatFingerprint } from './presentation';
+  import ReplacesWarning from './replaces-warning.svelte';
   import type { PendingPrinter, PrinterAdmission } from './types';
 
   let {
@@ -94,22 +87,8 @@
       </span>
     </div>
 
-    <!-- The server already has this machine as a printer. A person who did not
-         ask it to join again is looking at a request somebody else made. -->
     {#if printer.replaces !== undefined && admission !== 'automatic'}
-      <Alert variant="warning" data-part="replaces">
-        <TriangleAlertIcon aria-hidden="true" />
-        <AlertTitle>
-          {printer.replaces.name === undefined
-            ? t('addPrinter.wait.replacesUnnamed.title')
-            : t('addPrinter.wait.replaces.title', {
-                printer: printer.replaces.name,
-              })}
-        </AlertTitle>
-        <AlertDescription>
-          {t('addPrinter.wait.replaces.note')}
-        </AlertDescription>
-      </Alert>
+      <ReplacesWarning replaces={printer.replaces} />
     {/if}
 
     {#if admission === 'automatic'}

@@ -33,6 +33,7 @@
   } from '../../primitives';
   import { printerModelOf } from '../printers/presentation';
   import { formatFingerprint } from './presentation';
+  import ReplacesWarning from './replaces-warning.svelte';
   import type { PendingPrinter } from './types';
 
   let {
@@ -162,6 +163,15 @@
               </div>
             </TableCell>
           </TableRow>
+          <!-- A row of its own, as wide as the table, so the sentences are
+               not squeezed into one column. -->
+          {#if entry.replaces !== undefined}
+            <TableRow>
+              <TableCell colspan={5}>
+                <ReplacesWarning replaces={entry.replaces} />
+              </TableCell>
+            </TableRow>
+          {/if}
         {/each}
       </TableBody>
     </Table>
@@ -191,6 +201,11 @@
               {@render picture(entry, 'size-14')}
             {/snippet}
           </DataRow>
+          {#if entry.replaces !== undefined}
+            <div class="px-2 pb-2">
+              <ReplacesWarning replaces={entry.replaces} />
+            </div>
+          {/if}
           <!-- Their own row under the facts, not `DataRow`'s inline `actions`
                slot: two 44px buttons beside a row this narrow crowd the code
                and the fingerprint down to a few visible characters. A basis
