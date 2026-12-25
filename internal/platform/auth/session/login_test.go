@@ -32,7 +32,7 @@ func TestALoginAgainstARealIssuerEndToEnd(t *testing.T) {
 	seen := &recordedSubjects{}
 	login := NewLogin(client, store, nil).WithSubjects(seen)
 
-	redirect, err := login.Begin(t.Context())
+	redirect, err := login.Begin(t.Context(), "")
 	require.NoError(t, err)
 
 	asked, err := url.Parse(redirect.URL)
@@ -154,7 +154,7 @@ func TestALoginStateIsSpentOnce(t *testing.T) {
 	client := newIssuerClient(t)
 	login := NewLogin(client, auth.NewMemoryStore(), nil)
 
-	redirect, err := login.Begin(t.Context())
+	redirect, err := login.Begin(t.Context(), "")
 	require.NoError(t, err)
 
 	code, state := authorize(t, redirect.URL)
@@ -168,6 +168,34 @@ func TestALoginStateIsSpentOnce(t *testing.T) {
 
 	_, err = login.Complete(t.Context(), "a state this server never issued", code)
 	require.ErrorIs(t, err, ErrUnknownState)
+}
+
+// TestALoginHandsBackTheAddressItWasStartedWith is what lets a login started
+// on one page end on it when another browser completes the callback: the
+// address is kept with the state on this server, and each login gets its own.
+func TestALoginHandsBackTheAddressItWasStartedWith(t *testing.T) {
+	t.Parallel()
+
+	client := newIssuerClient(t)
+	login := NewLogin(client, auth.NewMemoryStore(), nil)
+
+	pairing, err := login.Begin(t.Context(), "/pair?code=BCDF-GHJK")
+	require.NoError(t, err)
+
+	plain, err := login.Begin(t.Context(), "")
+	require.NoError(t, err)
+
+	require.NotContains(t, pairing.URL, "pair", "the address stays on this server and never reaches the issuer")
+
+	code, state := authorize(t, plain.URL)
+	result, err := login.Complete(t.Context(), state, code)
+	require.NoError(t, err)
+	require.Empty(t, result.ReturnTo, "a login started with no address hands back none")
+
+	code, state = authorize(t, pairing.URL)
+	result, err = login.Complete(t.Context(), state, code)
+	require.NoError(t, err)
+	require.Equal(t, "/pair?code=BCDF-GHJK", result.ReturnTo)
 }
 
 // TestTheNonceBindsTheIDTokenToThisLogin proves the ID token is checked against
@@ -281,7 +309,7 @@ func TestALoginAgainstAnUnreachableIssuerRefuses(t *testing.T) {
 	store := auth.NewMemoryStore()
 	login := NewLogin(client, store, nil)
 
-	redirect, err := login.Begin(t.Context())
+	redirect, err := login.Begin(t.Context(), "")
 	require.NoError(t, err)
 
 	// Take the browser half against the provider that is still up, so the code
@@ -323,7 +351,7 @@ func TestOnlyOneRacingCallbackCompletesALogin(t *testing.T) {
 	store := auth.NewMemoryStore()
 	login := NewLogin(client, store, nil)
 
-	redirect, err := login.Begin(t.Context())
+	redirect, err := login.Begin(t.Context(), "")
 	require.NoError(t, err)
 
 	code, state := authorize(t, redirect.URL)

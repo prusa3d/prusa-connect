@@ -291,7 +291,9 @@ export interface Operations {
    * Takes no credential.
    */
   beginLogin(
-    request?: Record<string, never>,
+    request?: {
+      query?: operations["begin-login"]["parameters"]["query"];
+    },
     signal?: AbortSignal,
   ): Promise<void>;
 

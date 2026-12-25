@@ -94,7 +94,7 @@ func TestADeploymentWithNoIssuerRefusesToBeginALogin(t *testing.T) {
 		newSetupMode(resource.SetupOpen), discard())
 	require.NoError(t, err)
 
-	_, err = who.sessions.Begin(t.Context())
+	_, err = who.sessions.Begin(t.Context(), "")
 	require.True(t, auth.Refused(err), "a login with no issuer is refused, not started: %v", err)
 
 	_, err = who.sessions.Complete(t.Context(), "state", "code")

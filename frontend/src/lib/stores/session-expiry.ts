@@ -59,6 +59,27 @@ export const searchBeforeSignIn = (
 };
 
 /**
+ * The address that starts a sign-in through an identity provider, carrying
+ * the page to return to as `next`. The server keeps it with the login, so the
+ * page opens again even when another browser finishes the sign-in, as when an
+ * app hands the provider to the system browser. The server keeps only the app
+ * pairing page and drops any other address. On `home` the page to return to
+ * is the `next` it carries, if any.
+ */
+export const beginSignInAddress = (
+  begin: string,
+  home: string,
+  path: string,
+  search: string,
+): string => {
+  const next =
+    path === home ? new URLSearchParams(search).get(NEXT) : path + search;
+  if (next === null || next === '' || next === home) return begin;
+
+  return `${begin}?${new URLSearchParams({ [NEXT]: next })}`;
+};
+
+/**
  * Where a person who just signed in goes: the address `next` carries, `home`
  * when it carries one that is not safe, and `undefined` when it carries none.
  */

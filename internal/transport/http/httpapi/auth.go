@@ -5,7 +5,9 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -41,8 +43,10 @@ const cookiePath = "/"
 // implementation that refuses to begin a login, the same way a deployment
 // with no authentication wires a Principals that resolves nobody.
 type Sessions interface {
-	// Begin starts a login and says where to send the browser.
-	Begin(ctx context.Context) (Redirect, error)
+	// Begin starts a login and says where to send the browser. returnTo is
+	// an address loginReturn accepted, or empty. The implementation keeps it
+	// with the login and hands it back in Session.ReturnTo.
+	Begin(ctx context.Context, returnTo string) (Redirect, error)
 	// Complete turns the issuer's callback into a credential this server
 	// issued. Every refusal it gives reads the same, whatever caused it.
 	Complete(ctx context.Context, state, code string) (Session, error)
@@ -106,6 +110,15 @@ type Session struct {
 	// ExpiresAt bounds the cookie, so a browser drops it when the server would
 	// have refused it anyway.
 	ExpiresAt time.Time
+	// ReturnTo is the address Begin was given for this login, or empty.
+	ReturnTo string
+}
+
+// beginLoginInput names the page the login returns to. A value loginReturn
+// does not accept is dropped and the login still starts, so a stale or
+// edited link costs the person only the page they land on.
+type beginLoginInput struct {
+	Next string `query:"next" doc:"The page to open once the person is signed in. Only the app pairing page with a code, /pair?code=XXXX-XXXX, is kept. Any other value is ignored and the browser returns to /." example:"/pair?code=BCDF-GHJK"`
 }
 
 // beginLoginOutput sends the browser to the issuer. The status is 303 and not
@@ -157,13 +170,15 @@ func registerBeginLogin(api huma.API, sessions Sessions) {
 		Summary:     "Start a login",
 		Description: "Redirects to the configured issuer with a fresh state, nonce and PKCE challenge. " +
 			"The verifier stays on this server, which is what binds the callback to the request that " +
-			"started it. A deployment with no issuer refuses here rather than admitting the caller.",
+			"started it. A deployment with no issuer refuses here rather than admitting the caller. " +
+			"`next` names the app pairing page to return to after the callback. It is kept on this " +
+			"server with the login, so the page opens even when another browser finishes the sign-in.",
 		Tags:          []string{"auth"},
 		Security:      noSecurity,
 		DefaultStatus: http.StatusSeeOther,
 		Errors:        []int{http.StatusUnauthorized, http.StatusInternalServerError},
-	}, func(ctx context.Context, _ *struct{}) (*beginLoginOutput, error) {
-		redirect, err := sessions.Begin(ctx)
+	}, func(ctx context.Context, in *beginLoginInput) (*beginLoginOutput, error) {
+		redirect, err := sessions.Begin(ctx, loginReturn(in.Next))
 		if err != nil {
 			return nil, beginFault(err)
 		}
@@ -183,6 +198,7 @@ func registerCompleteLogin(api huma.API, cfg Config) {
 			"tokens are not kept and are never presented anywhere. A login this server started that " +
 			"fails, because the issuer refused it or its ID token or subject was refused here, returns " +
 			"the browser to `/?sign_in_error=<reason>` with the cookie expired, and the log says why. " +
+			"A login that succeeds returns the browser to the page `next` named when it began, or to `/`. " +
 			"A callback for a login this server did not start answers 401.",
 		Tags:          []string{"auth"},
 		Security:      noSecurity,
@@ -216,7 +232,7 @@ func registerCompleteLogin(api huma.API, cfg Config) {
 		}
 
 		return &callbackOutput{
-			Location:  postLoginPath,
+			Location:  afterLoginPath(session.ReturnTo),
 			SetCookie: sessionCookie(cfg, session),
 		}, nil
 	})
@@ -291,4 +307,98 @@ func beginFault(err error) *fault.Fault {
 	}
 
 	return httpfault.Unexpected("start a login")
+}
+
+// The bounds on the address a login returns to. The pairing code is the
+// platform's user code: eight letters of the alphabet in
+// internal/platform/auth/apppairing.go, which this package may not import. A
+// person may type it in any case, with a dash or a space in the middle.
+const (
+	maxLoginReturn     = 64
+	pairingCodeLength  = 8
+	pairingCodeLetters = "BCDFGHJKLMNPQRSTVWXZ"
+)
+
+// loginReturn is the address a login may return to, or empty. A login returns
+// only to the app pairing page with a code. The address is rebuilt from the
+// page constant and the normalised code, so nothing else of the input reaches
+// a Location header: no other path, no host, no other parameter. A pairing
+// opened in an app's web view carries embed=1, which is dropped, because the
+// browser that comes back is not that web view.
+func loginReturn(next string) string {
+	if next == "" || len(next) > maxLoginReturn || !strings.HasPrefix(next, appPairingPage+"?") {
+		return ""
+	}
+
+	// A browser reads a backslash as a slash and strips tabs and newlines, so
+	// either can turn a path into another origin. The page and code need none.
+	for _, r := range next {
+		if r == '\\' || r < 0x20 || r == 0x7f {
+			return ""
+		}
+	}
+
+	parsed, err := url.Parse(next)
+	if err != nil || parsed.Scheme != "" || parsed.Host != "" || parsed.User != nil ||
+		parsed.Path != appPairingPage || parsed.Fragment != "" {
+		return ""
+	}
+
+	query, err := url.ParseQuery(parsed.RawQuery)
+	if err != nil {
+		return ""
+	}
+
+	codes := query["code"]
+	if len(codes) != 1 {
+		return ""
+	}
+
+	code := pairingCode(codes[0])
+	if code == "" {
+		return ""
+	}
+
+	return appPairingPage + "?code=" + code
+}
+
+// pairingCode is a user code written the way the pairing endpoint shows it,
+// with the dash in the middle, or empty when the value is not a user code.
+func pairingCode(raw string) string {
+	var code strings.Builder
+
+	for _, r := range raw {
+		if r > unicode.MaxASCII {
+			return ""
+		}
+
+		r = unicode.ToUpper(r)
+
+		switch {
+		case r == '-' || r == ' ':
+			continue
+		case !strings.ContainsRune(pairingCodeLetters, r):
+			return ""
+		}
+
+		code.WriteRune(r)
+	}
+
+	if code.Len() != pairingCodeLength {
+		return ""
+	}
+
+	flat := code.String()
+
+	return flat[:pairingCodeLength/2] + "-" + flat[pairingCodeLength/2:]
+}
+
+// afterLoginPath is where a completed login leaves the browser: the address
+// the login began with, checked again here, or the application root.
+func afterLoginPath(returnTo string) string {
+	if target := loginReturn(returnTo); target != "" {
+		return target
+	}
+
+	return postLoginPath
 }

@@ -100,7 +100,9 @@ RFC 8628 advises, and not in the app's own web view. On iOS use
 
 ### 2. The person approves
 
-The person opens the page and signs in. The page shows the app's name, what
+The person opens the page and signs in. A sign-in through an OpenID Connect
+issuer that starts on the pairing page returns to it, also when the issuer
+hands the sign-in to another browser. The page shows the app's name, what
 the scope it asked for lets it do, and the address it asked from. The person
 approves exactly the scopes the app asked for, or denies it. When the link
 carries the code, the page shows no field for it. A narrower scope can be

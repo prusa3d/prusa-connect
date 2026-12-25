@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -35,13 +36,18 @@ type fakeSessions struct {
 	revokeErr   error
 	completeErr error
 
-	revoked []string
+	// returnTo is what the last Begin was given, and what Complete hands
+	// back, as the real login keeps it beside the state.
+	returnTo string
+	revoked  []string
 }
 
-func (s *fakeSessions) Begin(context.Context) (Redirect, error) {
+func (s *fakeSessions) Begin(_ context.Context, returnTo string) (Redirect, error) {
 	if s.beginErr != nil {
 		return Redirect{}, s.beginErr
 	}
+
+	s.returnTo = returnTo
 
 	return Redirect{URL: s.redirect}, nil
 }
@@ -55,7 +61,7 @@ func (s *fakeSessions) Complete(_ context.Context, state, code string) (Session,
 		return Session{}, fault.AuthTokenInvalid.New("the credential is not one this server accepts")
 	}
 
-	return Session{Token: s.token, ExpiresAt: s.expiresAt}, nil
+	return Session{Token: s.token, ExpiresAt: s.expiresAt, ReturnTo: s.returnTo}, nil
 }
 
 func (s *fakeSessions) Revoke(_ context.Context, r *http.Request) error {
@@ -349,4 +355,124 @@ func TestAProviderRefusalReturnsToTheSignInPage(t *testing.T) {
 
 	require.Equal(t, http.StatusSeeOther, rec.Code)
 	require.Equal(t, "/?sign_in_error=provider", rec.Header().Get("Location"))
+}
+
+// TestALoginReturnsOnlyToAnAppPairing pins the open redirect the return
+// address could become. Only the pairing page with a user code is kept, and
+// it is rebuilt from the page and the code, so nothing else of the input
+// reaches a Location header.
+func TestALoginReturnsOnlyToAnAppPairing(t *testing.T) {
+	t.Parallel()
+
+	for next, want := range map[string]string{
+		"/pair?code=BCDF-GHJK":         "/pair?code=BCDF-GHJK",
+		"/pair?code=bcdfghjk":          "/pair?code=BCDF-GHJK",
+		"/pair?code=BCDF%20GHJK":       "/pair?code=BCDF-GHJK",
+		"/pair?code=BCDF-GHJK&embed=1": "/pair?code=BCDF-GHJK",
+		"/pair?embed=1&code=BCDF-GHJK": "/pair?code=BCDF-GHJK",
+	} {
+		require.Equalf(t, want, loginReturn(next), "next=%q", next)
+	}
+
+	for _, next := range []string{
+		"",
+		"/",
+		"/pair",
+		"/pair?",
+		"/pair?code=",
+		"/pair?code=BCDF-GHJ",
+		"/pair?code=BCDF-GHJKL",
+		"/pair?code=AEIO-UAEI",
+		"/pair?code=BCDF-GHJK&code=LMNP-QRST",
+		"/pair?code=BCDF-GHJK#top",
+		"/pair?code=BCDF%2DGHJK%0A",
+		"/pair?code=%C5%BFCDF-GHJK",
+		"/pair?code=BCDF-GHJK;x",
+		"/pair/?code=BCDF-GHJK",
+		"/pair/../pair?code=BCDF-GHJK",
+		"/printers/abc",
+		"/settings?next=/pair?code=BCDF-GHJK",
+		"pair?code=BCDF-GHJK",
+		"//evil.example/pair?code=BCDF-GHJK",
+		"///evil.example/pair?code=BCDF-GHJK",
+		"/\\evil.example/pair?code=BCDF-GHJK",
+		"/pair?code=BCDF-GHJK\\",
+		"/\t/evil.example",
+		"/pair?code=BCDF-GHJK\r\nLocation: https://evil.example",
+		"https://evil.example/pair?code=BCDF-GHJK",
+		"http://evil.example/pair?code=BCDF-GHJK",
+		"javascript:alert(1)//pair?code=BCDF-GHJK",
+		"%2F%2Fevil.example/pair?code=BCDF-GHJK",
+		"/%2F%2Fevil.example/pair?code=BCDF-GHJK",
+		"/pair?code=" + strings.Repeat("B", maxLoginReturn),
+		"/pair?code=BCDF-GHJK&pad=" + strings.Repeat("x", maxLoginReturn),
+	} {
+		require.Emptyf(t, loginReturn(next), "next=%q must not be a place a login returns to", next)
+	}
+}
+
+// TestALoginStartedOnThePairingPageReturnsThere is the round trip of an app
+// pairing: the page the login began on comes back in the callback's Location,
+// whichever browser presents the callback, because it is kept with the login.
+func TestALoginStartedOnThePairingPageReturnsThere(t *testing.T) {
+	t.Parallel()
+
+	sessions := newFakeSessions()
+	handler := serverWithSessions(t, sessions, false).Handler()
+
+	begin := call(t, handler, http.MethodGet,
+		loginPath+"?next="+url.QueryEscape("/pair?code=bcdf-ghjk&embed=1"), "")
+	require.Equal(t, http.StatusSeeOther, begin.Code)
+	require.Equal(t, sessions.redirect, begin.Header().Get("Location"))
+	require.Equal(t, "/pair?code=BCDF-GHJK", sessions.returnTo)
+
+	done := call(t, handler, http.MethodGet, callbackPath+"?state=s1&code=c1", "")
+	require.Equal(t, http.StatusSeeOther, done.Code)
+	require.Equal(t, "/pair?code=BCDF-GHJK", done.Header().Get("Location"))
+	require.Equal(t, sessions.token, requireSetCookie(t, done).Value)
+}
+
+// TestALoginWithAReturnItRefusesStillStarts: an address that is not a pairing
+// is dropped, the login goes on, and the person lands on the application root.
+func TestALoginWithAReturnItRefusesStillStarts(t *testing.T) {
+	t.Parallel()
+
+	sessions := newFakeSessions()
+	handler := serverWithSessions(t, sessions, false).Handler()
+
+	begin := call(t, handler, http.MethodGet,
+		loginPath+"?next="+url.QueryEscape("//evil.example/pair?code=BCDF-GHJK"), "")
+	require.Equal(t, http.StatusSeeOther, begin.Code)
+	require.Equal(t, sessions.redirect, begin.Header().Get("Location"))
+	require.Empty(t, sessions.returnTo)
+
+	done := call(t, handler, http.MethodGet, callbackPath+"?state=s1&code=c1", "")
+	require.Equal(t, postLoginPath, done.Header().Get("Location"))
+}
+
+// TestAReturnAddressIsCheckedAgainAtTheCallback: what the implementation hands
+// back is not trusted either, so a Sessions that kept something else cannot
+// send the browser off this origin.
+func TestAReturnAddressIsCheckedAgainAtTheCallback(t *testing.T) {
+	t.Parallel()
+
+	require.Equal(t, postLoginPath, afterLoginPath("https://evil.example/"))
+	require.Equal(t, postLoginPath, afterLoginPath(""))
+	require.Equal(t, "/pair?code=BCDF-GHJK", afterLoginPath("/pair?code=BCDF-GHJK"))
+}
+
+// TestAFailedSignInStartedOnThePairingPageStillNamesItsReason keeps the
+// sign-in page's error path as it was: a failed login does not jump to the
+// pairing page, where the person could not approve anything.
+func TestAFailedSignInStartedOnThePairingPageStillNamesItsReason(t *testing.T) {
+	t.Parallel()
+
+	sessions := newFakeSessions()
+	sessions.completeErr = &SignInError{Reason: SignInReasonExpired, Cause: errors.New("too slow")}
+	handler := serverWithSessions(t, sessions, false).Handler()
+
+	call(t, handler, http.MethodGet, loginPath+"?next="+url.QueryEscape("/pair?code=BCDF-GHJK"), "")
+
+	done := call(t, handler, http.MethodGet, callbackPath+"?state=s1&code=c1", "")
+	require.Equal(t, "/?sign_in_error=expired", done.Header().Get("Location"))
 }

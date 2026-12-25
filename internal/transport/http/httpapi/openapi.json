@@ -14914,7 +14914,7 @@
     },
     "/api/v1/auth/callback": {
       "get": {
-        "description": "Exchanges the issuer's authorization code, checks the ID token against the login that started it, and sets the session credential as an HttpOnly cookie. The issuer's own tokens are not kept and are never presented anywhere. A login this server started that fails, because the issuer refused it or its ID token or subject was refused here, returns the browser to `/?sign_in_error=\u003creason\u003e` with the cookie expired, and the log says why. A callback for a login this server did not start answers 401.",
+        "description": "Exchanges the issuer's authorization code, checks the ID token against the login that started it, and sets the session credential as an HttpOnly cookie. The issuer's own tokens are not kept and are never presented anywhere. A login this server started that fails, because the issuer refused it or its ID token or subject was refused here, returns the browser to `/?sign_in_error=\u003creason\u003e` with the cookie expired, and the log says why. A login that succeeds returns the browser to the page `next` named when it began, or to `/`. A callback for a login this server did not start answers 401.",
         "operationId": "complete-login",
         "parameters": [
           {
@@ -15348,8 +15348,23 @@
     },
     "/api/v1/auth/login": {
       "get": {
-        "description": "Redirects to the configured issuer with a fresh state, nonce and PKCE challenge. The verifier stays on this server, which is what binds the callback to the request that started it. A deployment with no issuer refuses here rather than admitting the caller.",
+        "description": "Redirects to the configured issuer with a fresh state, nonce and PKCE challenge. The verifier stays on this server, which is what binds the callback to the request that started it. A deployment with no issuer refuses here rather than admitting the caller. `next` names the app pairing page to return to after the callback. It is kept on this server with the login, so the page opens even when another browser finishes the sign-in.",
         "operationId": "begin-login",
+        "parameters": [
+          {
+            "description": "The page to open once the person is signed in. Only the app pairing page with a code, /pair?code=XXXX-XXXX, is kept. Any other value is ignored and the browser returns to /.",
+            "explode": false,
+            "in": "query",
+            "name": "next",
+            "schema": {
+              "description": "The page to open once the person is signed in. Only the app pairing page with a code, /pair?code=XXXX-XXXX, is kept. Any other value is ignored and the browser returns to /.",
+              "examples": [
+                "/pair?code=BCDF-GHJK"
+              ],
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "303": {
             "description": "See Other",
@@ -15371,6 +15386,16 @@
               }
             },
             "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemError"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           },
           "500": {
             "content": {

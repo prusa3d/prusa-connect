@@ -79,11 +79,15 @@ This operation has no sample: 204. The credential goes to the app on its next po
 
 `GET /api/v1/auth/login`. Start a login.
 
-Redirects to the configured issuer with a fresh state, nonce and PKCE challenge. The verifier stays on this server, which is what binds the callback to the request that started it. A deployment with no issuer refuses here rather than admitting the caller.
+Redirects to the configured issuer with a fresh state, nonce and PKCE challenge. The verifier stays on this server, which is what binds the callback to the request that started it. A deployment with no issuer refuses here rather than admitting the caller. `next` names the app pairing page to return to after the callback. It is kept on this server with the login, so the page opens even when another browser finishes the sign-in.
+
+| parameter | in | type | required | description |
+|---|---|---|---|---|
+| `next` | query | `string` | no | The page to open once the person is signed in. Only the app pairing page with a code, /pair?code=XXXX-XXXX, is kept. Any other value is ignored and the browser returns to /. |
 
 - credential: none, the request is sent without a token. The client method is `beginLogin`
 - request body: none
-- errors: `303`, `401`, `500`, each a [problem document](../../error-codes.md)
+- errors: `303`, `401`, `422`, `500`, each a [problem document](../../error-codes.md)
 
 This operation has no sample: 303 to the issuer. The body is empty and the answer is the Location header.
 
@@ -239,7 +243,7 @@ The server answers `200`:
 
 `GET /api/v1/auth/callback`. Finish a login.
 
-Exchanges the issuer's authorization code, checks the ID token against the login that started it, and sets the session credential as an HttpOnly cookie. The issuer's own tokens are not kept and are never presented anywhere. A login this server started that fails, because the issuer refused it or its ID token or subject was refused here, returns the browser to `/?sign_in_error=&lt;reason>` with the cookie expired, and the log says why. A callback for a login this server did not start answers 401.
+Exchanges the issuer's authorization code, checks the ID token against the login that started it, and sets the session credential as an HttpOnly cookie. The issuer's own tokens are not kept and are never presented anywhere. A login this server started that fails, because the issuer refused it or its ID token or subject was refused here, returns the browser to `/?sign_in_error=&lt;reason>` with the cookie expired, and the log says why. A login that succeeds returns the browser to the page `next` named when it began, or to `/`. A callback for a login this server did not start answers 401.
 
 | parameter | in | type | required | description |
 |---|---|---|---|---|

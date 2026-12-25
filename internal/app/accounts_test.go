@@ -566,7 +566,7 @@ func TestTheIdentityWiringServesOneProvider(t *testing.T) {
 	require.True(t, info.Credentials)
 
 	// The redirect ceremony refuses, because one deployment serves one provider.
-	_, err = who.sessions.Begin(t.Context())
+	_, err = who.sessions.Begin(t.Context(), "")
 	require.True(t, auth.Refused(err), "a local deployment offered to start a redirect login")
 
 	// And a request with no credential resolves to nobody rather than to the

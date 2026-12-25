@@ -72,14 +72,18 @@ type Result struct {
 	// ProfileErr is why the userinfo endpoint could not complete Profile. The
 	// login stands without it.
 	ProfileErr error
+	// ReturnTo is the address Begin was given for this login, unchanged. It is
+	// empty when Begin was given none.
+	ReturnTo string
 }
 
 // pendingLogin is one login in flight. The verifier and the nonce never leave
 // this process, and they bind the callback to the request that started it.
 type pendingLogin struct {
-	pkce    oidc.PKCE
-	nonce   string
-	started time.Time
+	pkce     oidc.PKCE
+	nonce    string
+	started  time.Time
+	returnTo string
 }
 
 // NewLogin returns a login runner over an issuer and a credential store. A nil
@@ -100,8 +104,12 @@ func (l *Login) WithSubjects(subjects auth.OIDCSubjects) *Login {
 	return l
 }
 
-// Begin starts a login and returns where to send the browser.
-func (l *Login) Begin(_ context.Context) (Redirect, error) {
+// Begin starts a login and returns where to send the browser. returnTo is kept
+// on this server with the state and handed back by Complete, so the login can
+// end on the page that started it even when another browser finishes it.
+// Begin does not read returnTo. The caller decides which addresses it accepts
+// and checks the value again before it sends a browser there.
+func (l *Login) Begin(_ context.Context, returnTo string) (Redirect, error) {
 	pkce, err := oidc.NewPKCE()
 	if err != nil {
 		return Redirect{}, err
@@ -121,7 +129,7 @@ func (l *Login) Begin(_ context.Context) (Redirect, error) {
 
 	l.mu.Lock()
 	l.sweep(now)
-	l.pending[state] = pendingLogin{pkce: pkce, nonce: nonce, started: now}
+	l.pending[state] = pendingLogin{pkce: pkce, nonce: nonce, started: now, returnTo: returnTo}
 	l.mu.Unlock()
 
 	return Redirect{URL: l.client.AuthorizationURL(state, nonce, pkce), State: state}, nil
@@ -188,7 +196,7 @@ func (l *Login) Complete(ctx context.Context, state, code string) (Result, error
 
 	return Result{
 		Token: token, Credential: cred, Claims: claims, Principal: principal,
-		Profile: profile, ProfileErr: profileErr,
+		Profile: profile, ProfileErr: profileErr, ReturnTo: entry.returnTo,
 	}, nil
 }
 

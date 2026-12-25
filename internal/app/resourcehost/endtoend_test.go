@@ -32,7 +32,7 @@ func (operator) Principal(*http.Request) (string, error) { return "user:operator
 // ready or what it publishes events from is a server nobody wired on purpose.
 type noLogin struct{}
 
-func (noLogin) Begin(context.Context) (httpapi.Redirect, error) {
+func (noLogin) Begin(context.Context, string) (httpapi.Redirect, error) {
 	return httpapi.Redirect{}, errors.New("no issuer in this test")
 }
 

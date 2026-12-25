@@ -269,7 +269,7 @@ export interface paths {
         };
         /**
          * Finish a login
-         * @description Exchanges the issuer's authorization code, checks the ID token against the login that started it, and sets the session credential as an HttpOnly cookie. The issuer's own tokens are not kept and are never presented anywhere. A login this server started that fails, because the issuer refused it or its ID token or subject was refused here, returns the browser to `/?sign_in_error=<reason>` with the cookie expired, and the log says why. A callback for a login this server did not start answers 401.
+         * @description Exchanges the issuer's authorization code, checks the ID token against the login that started it, and sets the session credential as an HttpOnly cookie. The issuer's own tokens are not kept and are never presented anywhere. A login this server started that fails, because the issuer refused it or its ID token or subject was refused here, returns the browser to `/?sign_in_error=<reason>` with the cookie expired, and the log says why. A login that succeeds returns the browser to the page `next` named when it began, or to `/`. A callback for a login this server did not start answers 401.
          */
         get: operations["complete-login"];
         put?: never;
@@ -353,7 +353,7 @@ export interface paths {
         };
         /**
          * Start a login
-         * @description Redirects to the configured issuer with a fresh state, nonce and PKCE challenge. The verifier stays on this server, which is what binds the callback to the request that started it. A deployment with no issuer refuses here rather than admitting the caller.
+         * @description Redirects to the configured issuer with a fresh state, nonce and PKCE challenge. The verifier stays on this server, which is what binds the callback to the request that started it. A deployment with no issuer refuses here rather than admitting the caller. `next` names the app pairing page to return to after the callback. It is kept on this server with the login, so the page opens even when another browser finishes the sign-in.
          */
         get: operations["begin-login"];
         put?: never;
@@ -10526,7 +10526,10 @@ export interface operations {
     };
     "begin-login": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The page to open once the person is signed in. Only the app pairing page with a code, /pair?code=XXXX-XXXX, is kept. Any other value is ignored and the browser returns to /. */
+                next?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10543,6 +10546,15 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

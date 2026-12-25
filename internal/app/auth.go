@@ -569,9 +569,9 @@ type sessions struct {
 
 var _ httpapi.Sessions = sessions{}
 
-// Begin starts a login.
-func (s sessions) Begin(ctx context.Context) (httpapi.Redirect, error) {
-	redirect, err := s.login.Begin(ctx)
+// Begin starts a login that returns to returnTo.
+func (s sessions) Begin(ctx context.Context, returnTo string) (httpapi.Redirect, error) {
+	redirect, err := s.login.Begin(ctx, returnTo)
 	if err != nil {
 		return httpapi.Redirect{}, err
 	}
@@ -610,6 +610,7 @@ func (s sessions) Complete(ctx context.Context, state, code string) (httpapi.Ses
 	return httpapi.Session{
 		Token:     string(result.Token),
 		ExpiresAt: result.Credential.ExpiresAt,
+		ReturnTo:  result.ReturnTo,
 	}, nil
 }
 
@@ -667,7 +668,7 @@ type noIssuer struct{}
 
 var _ httpapi.Sessions = noIssuer{}
 
-func (noIssuer) Begin(context.Context) (httpapi.Redirect, error) {
+func (noIssuer) Begin(context.Context, string) (httpapi.Redirect, error) {
 	return httpapi.Redirect{}, auth.Refuse(errNoIssuer)
 }
 

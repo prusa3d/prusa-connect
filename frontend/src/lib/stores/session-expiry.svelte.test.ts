@@ -9,6 +9,7 @@ import { json, problem, stubFetch } from '../../test/stub';
 import {
   addressAfterExpiry,
   addressAfterSignIn,
+  beginSignInAddress,
   rereadOnRefusal,
   safeNext,
   searchBeforeSignIn,
@@ -71,6 +72,32 @@ describe('the address a sign-in returns to', () => {
 
   it('sends a person home when the carried address is not safe', () => {
     expect(addressAfterSignIn('/', '?next=%2F%2Fevil.example')).toBe('/');
+  });
+});
+
+// The server keeps the address with the login, so a sign-in another browser
+// finishes, such as one an app hands to the system browser, returns to the
+// pairing page.
+describe('the address that starts a sign-in through a provider', () => {
+  const BEGIN = '/api/v1/auth/login';
+
+  it('carries the open page as next', () => {
+    expect(
+      beginSignInAddress(BEGIN, '/', '/pair', '?code=BCDF-GHJK&embed=1'),
+    ).toBe('/api/v1/auth/login?next=%2Fpair%3Fcode%3DBCDF-GHJK%26embed%3D1');
+  });
+
+  it('carries the next the home page holds', () => {
+    expect(
+      beginSignInAddress(BEGIN, '/', '/', '?next=%2Fpair%3Fcode%3DBCDF-GHJK'),
+    ).toBe('/api/v1/auth/login?next=%2Fpair%3Fcode%3DBCDF-GHJK');
+  });
+
+  it('carries nothing from the home page', () => {
+    expect(beginSignInAddress(BEGIN, '/', '/', '')).toBe(BEGIN);
+    expect(beginSignInAddress(BEGIN, '/', '/', '?sign_in_error=expired')).toBe(
+      BEGIN,
+    );
   });
 });
 

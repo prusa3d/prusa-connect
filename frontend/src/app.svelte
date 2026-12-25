@@ -87,6 +87,7 @@
   import {
     addressAfterExpiry,
     addressAfterSignIn,
+    beginSignInAddress,
     rereadOnRefusal,
     searchBeforeSignIn,
     signInFailureOf,
@@ -717,8 +718,9 @@
       settings.asked,
   );
 
-  // The issuer sends the browser back to `/`, so the address the sign-in was
-  // carrying waits in sessionStorage across the round trip.
+  // The address the sign-in was carrying waits in sessionStorage across the
+  // round trip. The begin-login address carries it too, for a sign-in another
+  // browser finishes, and the server returns there only to an app pairing.
   const signInThroughProvider = (): void => {
     signInFailure = undefined;
     try {
@@ -729,7 +731,14 @@
     } catch {
       // Storage refused: the person lands on the home page instead.
     }
-    globalThis.location.assign(operationTable['begin-login'].path);
+    globalThis.location.assign(
+      beginSignInAddress(
+        operationTable['begin-login'].path,
+        PATHS.home,
+        router.path,
+        router.search,
+      ),
+    );
   };
 
   // Back to the address the sign-in was carrying, once the pages exist to
