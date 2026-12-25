@@ -215,7 +215,7 @@ make demo DEMO_ARGS="-printers 8 -flap 0"
 | `-password` | a new one each run | the demo account's password, at least eight bytes |
 | `-tls-cert`, `-tls-key` | none | a certificate and key as `core.api.tls` takes them. With both, the demo serves HTTPS |
 
-The xBuddy models cycle through CoreOne, MK4S and MINI, so
+The xBuddy models cycle through COREONE, MK4S and XL, so
 `GET /api/v1/devices` shows three different capability sets beside the
 Klipper one.
 

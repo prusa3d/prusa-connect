@@ -409,7 +409,7 @@ Windows PowerShell against that binary on port 8080. Both observed:
 
 | step | answer |
 |---|---|
-| read the status | `model=CoreOne firmware=6.4.0-0 connected=true`, then `/state=IDLE` |
+| read the status | `model=COREONE firmware=6.4.0-0 connected=true`, then `/state=IDLE` |
 | list the storages | `{"mountpoint":"/usb","name":"usb","type":"USB","free_space":1073741824}` |
 | list `usb` | `usb/examples` as a folder, and `usb/tangle.bgcode` at 1048576 bytes |
 | start the print | `{"ok":true}`, and `/state` becomes `PRINTING` |
@@ -519,7 +519,7 @@ Read `profile_matched` on the admission line. It is the first thing to check
 after a printer arrives, and it is not what a person expects to be wrong:
 
 ```
-level=INFO msg="a printer was admitted" printer=... model=CoreOne serial=... capabilities=85 profile_matched=true
+level=INFO msg="a printer was admitted" printer=... model=COREONE serial=... capabilities=85 profile_matched=true
 ```
 
 `false` there means the model the printer reported is spelled differently from

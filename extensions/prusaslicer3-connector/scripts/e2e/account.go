@@ -21,7 +21,7 @@ const avatarSize = 128
 // The demo's printers the gate reads, by the model the demo reports. The
 // demo fits an MMU to its MK4S.
 const (
-	modelCoreOne = "CoreOne"
+	modelCoreOne = "COREONE"
 	modelMK4S    = "MK4S"
 	modelXL      = "XL"
 )

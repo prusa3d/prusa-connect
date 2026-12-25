@@ -9,12 +9,12 @@
 // simulator over a pipe stays inside a bubble, and a six-week partition costs
 // microseconds.
 //
-// Nothing about a printer model is written here. Every model is projected from
-// internal/printer/profile, which is extracted from the shipping firmware
-// matrix and held to it by a divergence test. The simulator's behaviour comes
-// from profiles.json and is never coded per model. The projection happens once
-// per process when the first printer is built, so there is no second copy of
-// the matrix to keep in step.
+// Every model is projected from internal/printer/profile, which is extracted
+// from the shipping firmware matrix and held to it by a divergence test. The
+// commands a model accepts come from profiles.json and are never coded per
+// model. The projection happens once per process when the first printer is
+// built, so there is no second copy of the matrix to keep in step. The profiles
+// do not have the name a model's firmware reports, so firmwareNames lists it.
 //
 // Every failure mode is an explicit input. Nothing in the package is random: a
 // simulator that fails at random teaches people to rerun.
@@ -55,9 +55,13 @@ var ErrUnknownModel = errors.New("no capability profile covers this model")
 // Obtain one from ModelByName. The zero Model answers no command, because the
 // index a lookup goes through is built by the projection.
 type Model struct {
-	// Name is the model as the profile spells it, which is also what the
-	// printer reports in the User-Agent-Printer header.
+	// Name is the model as the profile spells it. It selects the model, and a
+	// printer's default serial and fingerprint are derived from it.
 	Name string
+	// FirmwareName is the model as its firmware spells it, which is what the
+	// printer reports in the User-Agent-Printer header. A real CORE One reports
+	// COREONE, and its profile is named CoreOne.
+	FirmwareName string
 	// DeviceTypeID is the code this model reports, and what registration
 	// carries as printer_type.
 	DeviceTypeID string
@@ -100,8 +104,10 @@ func Models() ([]string, error) {
 	return slices.Clone(loaded.names), nil
 }
 
-// ModelByName returns a model by name, matched without regard to case because
-// firmware and gcode metadata disagree about it, as profile lookup does.
+// ModelByName returns a model by its profile's name or its firmware's. Case and
+// punctuation do not count, because the two names differ in both: the profile
+// CoreOne_INDX covers a printer that reports COREONEINDX. The server folds a
+// reported name the same way.
 //
 // A name nothing covers is ErrUnknownModel, wrapped with the names that are
 // covered.
@@ -111,7 +117,7 @@ func ModelByName(name string) (Model, error) {
 		return Model{}, err
 	}
 
-	model, ok := loaded.byName[strings.ToLower(name)]
+	model, ok := loaded.byName[connectorapi.FoldModel(name)]
 	if !ok {
 		return Model{}, fmt.Errorf("%w: %q. Known models: %s",
 			ErrUnknownModel, name, strings.Join(loaded.names, ", "))
@@ -185,7 +191,7 @@ func declaresExactly(command Command, kwargs map[string]any) bool {
 type catalog struct {
 	// names are the models in the profile's own spelling, sorted, each once.
 	names []string
-	// byName is keyed by the lower-cased name, as profile lookup matches.
+	// byName is keyed by the folded name, the same for both names of a model.
 	byName map[string]Model
 }
 
@@ -216,7 +222,7 @@ func catalogFor(registry profile.Registry) (catalog, error) {
 	}
 
 	for _, p := range registry.Profiles {
-		key := strings.ToLower(p.Model)
+		key := connectorapi.FoldModel(p.Model)
 		if _, seen := loaded.byName[key]; seen {
 			continue
 		}
@@ -246,6 +252,7 @@ func catalogFor(registry profile.Registry) (catalog, error) {
 func modelFor(p profile.Profile) (Model, error) {
 	model := Model{
 		Name:                 p.Model,
+		FirmwareName:         firmwareNames[p.Model],
 		DeviceTypeID:         p.DeviceTypeID,
 		FirmwareDeviceTypeID: p.FirmwareDeviceTypeID,
 		Firmware:             p.Firmware,

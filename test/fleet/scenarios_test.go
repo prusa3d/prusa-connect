@@ -602,8 +602,10 @@ func scenarioRegisters(t *testing.T, cell Cell) {
 		session := rig.connect(t)
 		identity := session.Identity()
 
-		if identity.Model != cell.Model {
-			t.Errorf("the host was told the model is %q, want %q", identity.Model, cell.Model)
+		// The printer reports its firmware's name, and the profile checked below
+		// is the one filed under cell.Model.
+		if want := rig.printer.Model().FirmwareName; identity.Model != want {
+			t.Errorf("the host was told the model is %q, want %q", identity.Model, want)
 		}
 
 		if want := connectorapi.NewFirmwareLabel(cell.Firmware); identity.Firmware != want {

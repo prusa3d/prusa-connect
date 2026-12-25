@@ -105,7 +105,7 @@ func dialAsPrinter(t *testing.T, running *process, printer *simulator.Printer) *
 	header := http.Header{}
 	header.Set("Fingerprint", printer.Fingerprint())
 	header.Set("Token", printer.Token())
-	header.Set("User-Agent-Printer", printer.Model().Name)
+	header.Set("User-Agent-Printer", printer.ReportedModel())
 	header.Set("User-Agent-Version", firmwareInsideTheProfile)
 
 	dialer := websocket.Dialer{

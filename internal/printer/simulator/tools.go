@@ -3,7 +3,8 @@ package simulator
 import (
 	"slices"
 	"strconv"
-	"strings"
+
+	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 )
 
 // What a simulated printer says about its tools, in the shape the firmware's
@@ -31,9 +32,14 @@ const standardNozzle = 0.4
 //nolint:gochecknoglobals // a fixed table, read-only.
 var mmuSlots = [...]string{"PLA", "PETG", "PLA", "ASA", ""}
 
-// CanTakeMMU reports whether the model's firmware is built with MMU support.
+// CanTakeMMU reports whether the model's firmware is built with MMU support. It
+// reads the model's name as ModelByName does.
 func CanTakeMMU(model string) bool {
-	return slices.Contains(mmuModels, strings.ToUpper(model))
+	folded := connectorapi.FoldModel(model)
+
+	return slices.ContainsFunc(mmuModels, func(known string) bool {
+		return connectorapi.FoldModel(known) == folded
+	})
 }
 
 // hasMMU reports whether this printer has an MMU fitted and enabled.

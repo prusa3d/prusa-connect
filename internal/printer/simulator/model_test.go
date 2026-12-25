@@ -52,8 +52,7 @@ func TestTheSimulatorCanBeEveryModelTheProfilesCover(t *testing.T) {
 		}
 
 		if model.Name != name {
-			t.Errorf("looking up %q found %q, and the name is what the printer reports in "+
-				"User-Agent-Printer", strings.ToLower(name), model.Name)
+			t.Errorf("looking up %q found %q, want %q", strings.ToLower(name), model.Name, name)
 		}
 
 		if len(model.Commands) == 0 {

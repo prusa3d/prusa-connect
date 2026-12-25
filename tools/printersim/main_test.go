@@ -72,3 +72,28 @@ func TestBuildFilament(t *testing.T) {
 		}
 	}
 }
+
+// -model takes a model's firmware name, and -reported-model changes the name
+// the printer reports while it stays the same model.
+func TestBuildReportedModel(t *testing.T) {
+	t.Parallel()
+
+	for reported, want := range map[string]string{"": "COREONEINDX", "COREONE_INDX": "COREONE_INDX"} {
+		opts := options{
+			url: "http://127.0.0.1:1", model: "COREONEINDX", serial: "SIM", count: 1, reported: reported,
+		}
+
+		printers, err := build(opts, nil)
+		if err != nil {
+			t.Fatalf("-reported-model %q: build: %v", reported, err)
+		}
+
+		if got := printers[0].ReportedModel(); got != want {
+			t.Errorf("-reported-model %q: the printer reports %q, want %q", reported, got, want)
+		}
+
+		if got := printers[0].Model().DeviceTypeID; got != "7.10.0" {
+			t.Errorf("-reported-model %q: the type code is %q, want 7.10.0", reported, got)
+		}
+	}
+}
