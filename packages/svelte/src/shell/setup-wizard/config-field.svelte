@@ -186,7 +186,7 @@
         rows: key.kind === 'text_list' ? 3 : undefined,
         inputmode: key.kind === 'number' ? 'numeric' : undefined,
         class: key.kind === 'text' ? undefined : 'font-mono',
-        readonly: key.locked,
+        disabled: key.locked,
         spellcheck: false,
         oninput: (event: Event & { currentTarget: HTMLInputElement }) => {
           onanswer(event.currentTarget.value);
