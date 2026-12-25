@@ -160,13 +160,34 @@ func bundleUI(root *os.Root, namespace string) (*httpapi.ResourceUI, error) {
 		return nil, nil //nolint:nilnil // a module that declares no ui block draws nothing.
 	}
 
+	entry := ""
+	if declared.Entry != "" {
+		entry = httpapi.ModuleUIPath(namespace) + declared.Entry
+	}
+
 	return &httpapi.ResourceUI{
-		EntryURL:    httpapi.ModuleUIPath(namespace) + declared.Entry,
+		EntryURL:    entry,
 		Library:     declared.Library,
 		Contributes: contributesOf(declared.Contributes),
 		Exports:     exportsOf(declared.Exports),
 		Imports:     importsOf(declared.Imports),
+		Themes:      themesOf(namespace, declared.Themes),
 	}, nil
+}
+
+// themesOf renders the themes a bundle offers, each with the address its
+// stylesheet is served at.
+func themesOf(namespace string, declared []manifest.Theme) []httpapi.ResourceUITheme {
+	out := make([]httpapi.ResourceUITheme, 0, len(declared))
+	for _, theme := range declared {
+		out = append(out, httpapi.ResourceUITheme{
+			ID:            theme.ID,
+			Title:         theme.Title,
+			StylesheetURL: httpapi.ModuleUIPath(namespace) + theme.Stylesheet,
+		})
+	}
+
+	return out
 }
 
 // exportsOf renders the components a bundle exports.
