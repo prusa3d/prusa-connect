@@ -85,3 +85,38 @@ export interface PrintOutcome {
  * printer sees it, and the sheet around it stays the same.
  */
 export type PrintAction = (request: PrintRequest) => Promise<PrintOutcome>;
+
+/** Which firmware image to flash, from a storage on this server, and where. */
+export interface FlashRequest {
+  readonly deviceId: string;
+  /** A storage on this server holding the image. */
+  readonly storage: string;
+  /** The image's path inside that storage. */
+  readonly source: string;
+  /**
+   * The name the image lands under at the root of the printer's drive, such
+   * as `COREONE_6.4.0.bbf`. The printer flashes a file only from there.
+   */
+  readonly name: string;
+  /**
+   * What the person chose after the core answered `FILE_NAME_TAKEN`: send in
+   * place of the printer's file, send under a free name beside it, or flash
+   * the printer's file and send nothing. Absent sends nothing over a file the
+   * printer holds, so the person is asked first.
+   */
+  readonly taken?: 'replace' | 'keepBoth' | 'useHeld' | undefined;
+}
+
+/**
+ * What came back: the path the image landed at and whether the printer took
+ * the flash. It has the shape a print's answer has, so a refusal reads the
+ * same way.
+ */
+export type FlashOutcome = PrintOutcome;
+
+/**
+ * Getting one firmware image from this server onto a printer and flashing
+ * it. It is injected for the reason a print is: the dialog around it stays
+ * the same whatever the consumer does to deliver the file.
+ */
+export type FlashAction = (request: FlashRequest) => Promise<FlashOutcome>;

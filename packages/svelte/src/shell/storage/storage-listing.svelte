@@ -1,6 +1,8 @@
 <!-- The files in the open folder. -->
 <script lang="ts">
+  import HardDriveDownloadIcon from '@lucide/svelte/icons/hard-drive-download';
   import PlayIcon from '@lucide/svelte/icons/play';
+  import type { LucideIcon } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
 
   import InboxIcon from '@lucide/svelte/icons/inbox';
@@ -43,8 +45,10 @@
     Switch,
     SORT_DIRECTION,
   } from '../../primitives';
+  import { isFirmwareName } from '../printer-detail/files/presentation';
   import { baseName } from './presentation';
   import fileIcon from './assets/file.svg';
+  import FirmwareGlyph from './firmware-glyph.svelte';
   import folderIcon from './assets/folder.svg';
   import type {
     FolderSharing,
@@ -55,6 +59,14 @@
 
   const iconSrcFor = (entry: StorageRow): string =>
     entry.folder ? folderIcon : fileIcon;
+
+  /** A firmware image gets the chip, every other row its file or folder. */
+  const glyphOf = (
+    entry: StorageRow,
+  ): { glyph: LucideIcon } | { glyphSrc: string } =>
+    !entry.folder && isFirmwareName(entry.name)
+      ? { glyph: FirmwareGlyph }
+      : { glyphSrc: iconSrcFor(entry) };
 
   const FILE_WIDTHS = ['w-36', 'w-44', 'w-52', 'w-60'];
 
@@ -68,6 +80,7 @@
     query,
     writable,
     printable,
+    flashable = false,
     selection,
     shows,
     thumbnailOf,
@@ -77,6 +90,7 @@
     sharing,
     onOpen,
     onPrint,
+    onFlash,
     onRename,
     onDelete,
     onClearSearch,
@@ -91,6 +105,8 @@
     query: string;
     writable: boolean;
     printable: boolean;
+    /** True where a firmware image may be flashed: a printer flashes, and a call to make. */
+    flashable?: boolean;
     /** The paths of the ticked rows. */
     selection: Selection<string>;
     shows: (field: StorageFieldId) => boolean;
@@ -108,6 +124,7 @@
     sharing?: FolderSharing | undefined;
     onOpen: (path: string) => void;
     onPrint: (entry: StorageRow) => void;
+    onFlash?: ((entry: StorageRow) => void) | undefined;
     onRename: (entry: StorageRow) => void;
     onDelete: (entry: StorageRow) => void;
     onClearSearch: () => void;
@@ -149,6 +166,12 @@
 
   const printsFrom = (entry: StorageRow): boolean =>
     printable && !entry.folder && isPrintFile(entry.name);
+
+  const flashesFrom = (entry: StorageRow): boolean =>
+    flashable &&
+    onFlash !== undefined &&
+    !entry.folder &&
+    isFirmwareName(entry.name);
 </script>
 
 {#snippet column(field: 'name' | 'size' | 'modified', className?: string)}
@@ -185,6 +208,24 @@
       >
     </Button>
   {/if}
+  {#if flashesFrom(entry)}
+    <!-- A firmware image is never a print file, so a row has one or the other. -->
+    <Button
+      size="sm"
+      class={[folded, ABOVE_ROW_LINK]}
+      aria-label={t('storage.flashFor', {
+        name: entry.name,
+      })}
+      onclick={() => {
+        onFlash?.(entry);
+      }}
+    >
+      <HardDriveDownloadIcon aria-hidden="true" />
+      <span class="hidden @2xl/storage-files:inline"
+        >{t('storage.action.flash')}</span
+      >
+    </Button>
+  {/if}
 {/snippet}
 
 {#snippet pick(entry: StorageRow)}
@@ -200,7 +241,7 @@
     <FileThumbnail
       name={entry.name}
       thumbnailUrl={thumbnailOf(entry)}
-      glyphSrc={iconSrcFor(entry)}
+      {...glyphOf(entry)}
       size="wide"
       radius="none"
       class="w-full"
@@ -319,6 +360,12 @@
                 {t('fileDetail.action.print')}
               </DropdownMenuItem>
             {/if}
+            {#if flashesFrom(entry)}
+              <DropdownMenuItem onSelect={() => onFlash?.(entry)}>
+                <HardDriveDownloadIcon aria-hidden="true" />
+                {t('storage.action.flash')}
+              </DropdownMenuItem>
+            {/if}
             {#if sharesHere(entry)}
               <DropdownMenuCheckboxItem
                 checked={rootOf(entry) !== undefined}
@@ -366,7 +413,7 @@
                 <FileThumbnail
                   name={entry.name}
                   thumbnailUrl={thumbnailOf(entry)}
-                  glyphSrc={iconSrcFor(entry)}
+                  {...glyphOf(entry)}
                   size={entry.folder ? 'md' : 'wide'}
                   class={entry.folder
                     ? '@max-sm/storage-files:hidden'
@@ -471,7 +518,10 @@
               {/if}
               {@render printAction(entry)}
               {@const folding =
-                writable || printsFrom(entry) || sharesHere(entry)}
+                writable ||
+                printsFrom(entry) ||
+                flashesFrom(entry) ||
+                sharesHere(entry)}
               {#if fileActions && storageName !== undefined && !entry.folder}
                 <!-- A module's menu takes the row's acts, so the row has one
                      kebab. -->

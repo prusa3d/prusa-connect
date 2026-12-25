@@ -18,6 +18,7 @@
     Session,
     SetupFlow,
     startPrint,
+    flashStoredFile,
   } from '@prusa/connect-ui/data';
   import { translateFor } from '@prusa/connect-ui/i18n';
   import { Router, type RouterNavigation } from '@prusa/connect-ui/router';
@@ -527,6 +528,7 @@
       return preferences;
     },
     print: (request) => startPrint(client, request),
+    flash: (request) => flashStoredFile(client, request),
     get params() {
       return router.params;
     },

@@ -32,7 +32,11 @@ import type {
   Storage,
   Transfers,
 } from '@prusa/connect-ui/data';
-import { FEATURES, type PrintAction } from '@prusa/connect-ui/domain';
+import {
+  FEATURES,
+  type FlashAction,
+  type PrintAction,
+} from '@prusa/connect-ui/domain';
 import type { LeaveCheck, RouteParams } from '@prusa/connect-ui/router';
 import type { ModuleLoader, SlotRegistry } from '@prusa/connect-ui/slots';
 
@@ -172,6 +176,8 @@ export interface AppContext {
   preferences: Preferences;
   /** Starts a print, from a storage of this server or from the printer's own files. */
   print: PrintAction;
+  /** Sends a firmware image from a storage of this server to a printer and flashes it. */
+  flash: FlashAction;
   /** The parts the matched pattern named. */
   params: RouteParams;
   path: string;

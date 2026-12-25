@@ -56,10 +56,13 @@
   } from './presentation';
   import rowsIcon from './assets/rows.svg';
   import tilesIcon from './assets/tiles.svg';
+  import { declaresFlash } from './flash-targets';
+  import StorageFlashDialog from './storage-flash-dialog.svelte';
   import StorageListing from './storage-listing.svelte';
   import StorageFolderDialog from './storage-folder-dialog.svelte';
   import StorageUploads from './storage-uploads.svelte';
   import type {
+    FlashableFile,
     StorageFieldId,
     StoragePlace,
     StorageRow,
@@ -94,6 +97,9 @@
     transfers,
     onPrint,
     onPrinted,
+    onFlash,
+    flashStates,
+    onFlashed,
   }: StorageScreenProps = $props();
 
   /** The rows a confirmed Delete would remove. Empty closes the dialog. */
@@ -101,6 +107,7 @@
   // True when the selection bar asked, which always takes the bulk path.
   let pendingBulk = $state(false);
   let printing = $state<StorageRow | undefined>(undefined);
+  let flashing = $state<StorageRow | undefined>(undefined);
   let query = $state('');
   let moving = $state(false);
   let creating = $state(false);
@@ -548,6 +555,21 @@
   /** True where a row may be sent to a printer: a file, and a print call to make. */
   const printable = $derived(onPrint !== undefined && devices.length > 0);
 
+  /** True where a firmware image may be flashed: a printer flashes, and a flash call to make. */
+  const flashable = $derived(
+    onFlash !== undefined && devices.some(declaresFlash),
+  );
+
+  const flashFile = $derived.by((): FlashableFile | undefined =>
+    flashing === undefined
+      ? undefined
+      : {
+          name: flashing.name,
+          source: flashing.path,
+          storage: storage.storage,
+        },
+  );
+
   // The printers with no USB drive to put the file on, once they answered.
   const noStorage = $derived(
     devices
@@ -729,6 +751,7 @@
             {query}
             {writable}
             {printable}
+            {flashable}
             {selection}
             {shows}
             thumbnailOf={(entry: StorageRow) =>
@@ -744,6 +767,15 @@
               void printerStorages?.check(
                 devices
                   .filter((device) => isReporting(device))
+                  .map((device) => device.id),
+              );
+            }}
+            onFlash={(entry: StorageRow) => {
+              flashing = entry;
+              // Only a printer that is here and flashes can be asked.
+              void printerStorages?.check(
+                devices
+                  .filter((device) => device.connected && declaresFlash(device))
                   .map((device) => device.id),
               );
             }}
@@ -777,6 +809,24 @@
     {transfers}
     {onPrint}
     {onPrinted}
+  />
+{/if}
+
+{#if onFlash}
+  <StorageFlashDialog
+    open={flashing !== undefined}
+    onOpenChange={(next) => {
+      if (!next) flashing = undefined;
+    }}
+    file={flashFile}
+    {devices}
+    {transitions}
+    {locked}
+    {noStorage}
+    {flashStates}
+    {transfers}
+    {onFlash}
+    {onFlashed}
   />
 {/if}
 

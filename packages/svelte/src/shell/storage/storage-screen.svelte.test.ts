@@ -4,9 +4,15 @@ import { render } from 'vitest-browser-svelte';
 
 import { type RemoveOutcome, Storage } from '../../data';
 import { StubApiError } from '../../data/stubs';
+import { FLASH_VERB } from '../../data/services/flash';
 import { START_PRINT_VERB } from '../../data/services/print';
 import type { StorageClient } from '../../data/services/storage';
-import type { Device, PrintOutcome, PrintRequest } from '../../domain';
+import type {
+  Device,
+  FlashRequest,
+  PrintOutcome,
+  PrintRequest,
+} from '../../domain';
 import { STATE_PATH } from '../../domain';
 import { toast } from '../../primitives';
 import { expectNoViolations } from '../../test/axe';
@@ -1449,6 +1455,404 @@ describe('StorageScreen', () => {
     });
 
     await expectNoViolations(container);
+  });
+});
+
+describe('StorageScreen firmware', () => {
+  beforeEach(async () => {
+    await page.viewport(1400, 900);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const firmware: StorageRow[] = [
+    fileOf('COREONE_6.4.0.bbf', 'firmware/COREONE_6.4.0.bbf', 3_145_728),
+    fileOf('gasket_set_tpu.bgcode'),
+  ];
+
+  /** A Prusa printer, idle, whose owner may flash it. */
+  const flashing = (id: string, name: string, state = 'IDLE'): Device => ({
+    ...fakeDevice(id, name),
+    capabilities: [START_PRINT_VERB, FLASH_VERB],
+    state: { [STATE_PATH]: state },
+  });
+
+  /** The states xBuddy takes a flash in. */
+  const flashStates = (): readonly string[] => [
+    'IDLE',
+    'READY',
+    'FINISHED',
+    'STOPPED',
+  ];
+
+  const flashed = { ...started, path: 'usb/COREONE_6.4.0.bbf' };
+
+  it('offers Flash on a firmware image only, with a printer that flashes', async () => {
+    const shown = await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [flashing('one', 'Core1')],
+        flashStates,
+        onFlash: () => Promise.resolve(flashed),
+      },
+    });
+    await expect
+      .element(
+        page.getByRole('button', {
+          name: 'Flash COREONE_6.4.0.bbf on a printer',
+        }),
+      )
+      .toBeVisible();
+    await expect
+      .element(
+        page.getByRole('button', {
+          name: 'Flash gasket_set_tpu.bgcode on a printer',
+        }),
+      )
+      .not.toBeInTheDocument();
+    await shown.unmount();
+
+    // A board whose firmware this server cannot flash, such as one on
+    // RepRapFirmware, gives the row nothing to do.
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [{ ...fakeDevice('rrf', 'SKR'), capabilities: [] }],
+        flashStates,
+        onFlash: () => Promise.resolve(flashed),
+      },
+    });
+    // The row is drawn, so the missing button is the row's, not a page that
+    // has not drawn yet.
+    await expect.element(page.getByText('COREONE_6.4.0.bbf')).toBeVisible();
+    await expect
+      .element(
+        page.getByRole('button', {
+          name: 'Flash COREONE_6.4.0.bbf on a printer',
+        }),
+      )
+      .not.toBeInTheDocument();
+  });
+
+  // A firmware image has no picture, so its row shows the chip in place of
+  // the plain file glyph, with or without a printer to flash.
+  it('marks a firmware image with the chip glyph', async () => {
+    const { container } = await render(StorageScreen, {
+      props: { storage: source({ entries: firmware }), store },
+    });
+
+    await expect.element(page.getByText('COREONE_6.4.0.bbf')).toBeVisible();
+    const rowOf = (name: string): Element | undefined =>
+      [...container.querySelectorAll('tr')].find((row) =>
+        row.textContent.includes(name),
+      );
+    const glyph = '[data-slot="firmware-glyph"]';
+    expect(rowOf('COREONE_6.4.0.bbf')?.querySelector(glyph)).toBeInstanceOf(
+      SVGElement,
+    );
+    const print = rowOf('gasket_set_tpu.bgcode');
+    expect(print).toBeInstanceOf(HTMLTableRowElement);
+    expect(print?.querySelector(glyph)).toBeNull();
+  });
+
+  it('flashes the image on the one printer that can, and says so', async () => {
+    const sent: FlashRequest[] = [];
+    const onFlashed = vi.fn();
+    const said = vi.spyOn(toast, 'success');
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [flashing('one', 'Core1'), flashing('two', 'XL', 'PRINTING')],
+        flashStates,
+        onFlash: (request: FlashRequest) => {
+          sent.push(request);
+
+          return Promise.resolve(flashed);
+        },
+        onFlashed,
+      },
+    });
+
+    await page
+      .getByRole('button', { name: 'Flash COREONE_6.4.0.bbf on a printer' })
+      .click();
+    await expect
+      .element(body().getByText('This printer is printing.'))
+      .toBeVisible();
+    await body().getByRole('button', { name: 'Flash', exact: true }).click();
+
+    await expect
+      .poll(() => sent)
+      .toEqual([
+        {
+          deviceId: 'one',
+          name: 'COREONE_6.4.0.bbf',
+          source: 'firmware/COREONE_6.4.0.bbf',
+          storage: 'local',
+        },
+      ]);
+    expect(onFlashed).toHaveBeenCalledWith('one');
+    expect(said).toHaveBeenCalledWith('Core1 is flashing COREONE_6.4.0.bbf.');
+    await expect.element(body().getByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  // The printer page asks before it sends over a file the printer holds, and
+  // so does this.
+  it('asks about a file the printer holds under the name, then flashes', async () => {
+    const sent: FlashRequest[] = [];
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [flashing('one', 'Core1')],
+        flashStates,
+        onFlash: (request: FlashRequest) => {
+          sent.push(request);
+          if (request.taken === undefined) {
+            return Promise.reject(
+              new StubApiError('core.printer/FILE_NAME_TAKEN', 409),
+            );
+          }
+
+          return Promise.resolve(flashed);
+        },
+      },
+    });
+
+    await page
+      .getByRole('button', { name: 'Flash COREONE_6.4.0.bbf on a printer' })
+      .click();
+    await body().getByRole('button', { name: 'Flash', exact: true }).click();
+    const question = body().getByRole('alertdialog');
+    await expect
+      .element(question.getByRole('radio', { name: /Keep both and flash/ }))
+      .toBeChecked();
+    await expect
+      .element(
+        question.getByRole('radio', { name: /Flash the printer's file/ }),
+      )
+      .toBeVisible();
+    await question.getByRole('radio', { name: /Replace and flash/ }).click();
+    await question.getByRole('button', { name: 'Flash', exact: true }).click();
+
+    await expect
+      .poll(() => sent.map((request) => request.taken))
+      .toEqual([undefined, 'replace']);
+  });
+
+  it('sends nothing more when the question is cancelled', async () => {
+    const sent: FlashRequest[] = [];
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [flashing('one', 'Core1')],
+        flashStates,
+        onFlash: (request: FlashRequest) => {
+          sent.push(request);
+
+          return Promise.reject(
+            new StubApiError('core.printer/FILE_NAME_TAKEN', 409),
+          );
+        },
+      },
+    });
+
+    await page
+      .getByRole('button', { name: 'Flash COREONE_6.4.0.bbf on a printer' })
+      .click();
+    await body().getByRole('button', { name: 'Flash', exact: true }).click();
+    const question = body().getByRole('alertdialog');
+    await expect.element(question).toBeVisible();
+    await question.getByRole('button', { name: 'Cancel' }).click();
+
+    await expect.element(question).not.toBeInTheDocument();
+    expect(sent.map((request) => request.taken)).toEqual([undefined]);
+  });
+
+  // A flash restarts the printer, which would cut off a file on its way.
+  it('offers no flash on a printer another file is on its way to', async () => {
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [flashing('one', 'Core1')],
+        flashStates,
+        transfers: [
+          {
+            transferId: 'transfer-1',
+            deviceId: 'one',
+            printerName: 'Core1',
+            storage: 'local',
+            source: 'gasket_set_tpu.bgcode',
+            path: 'usb/gasket_set_tpu.bgcode',
+            bytesTotal: 4_000_000,
+            bytesSent: 1_000_000,
+            state: 'sending',
+            mine: true,
+            startedBy: undefined,
+            canStop: true,
+          },
+        ],
+        onFlash: () => Promise.resolve(flashed),
+      },
+    });
+
+    await page
+      .getByRole('button', { name: 'Flash COREONE_6.4.0.bbf on a printer' })
+      .click();
+    await expect
+      .element(
+        body().getByText(
+          'Another file is on its way to this printer. Flash once it is in.',
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(body().getByRole('button', { name: 'Flash', exact: true }))
+      .toBeDisabled();
+  });
+
+  // The image's own transfer is not another file: the printer stays offered
+  // while its flash is on the way.
+  it('still offers a printer the same image is on its way to', async () => {
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [flashing('one', 'Core1')],
+        flashStates,
+        transfers: [
+          {
+            transferId: 'transfer-1',
+            deviceId: 'one',
+            printerName: 'Core1',
+            storage: 'local',
+            source: 'firmware/COREONE_6.4.0.bbf',
+            path: 'usb/COREONE_6.4.0.bbf',
+            bytesTotal: 3_145_728,
+            bytesSent: 1_000_000,
+            state: 'sending',
+            mine: true,
+            startedBy: undefined,
+            canStop: true,
+          },
+        ],
+        onFlash: () => Promise.resolve(flashed),
+      },
+    });
+
+    await page
+      .getByRole('button', { name: 'Flash COREONE_6.4.0.bbf on a printer' })
+      .click();
+    await expect
+      .element(body().getByRole('button', { name: 'Flash', exact: true }))
+      .toBeEnabled();
+  });
+
+  // Two printers could take it, so the person picks one: a flash on the wrong
+  // printer cannot be taken back.
+  it('waits for a pick when more than one printer can flash', async () => {
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [flashing('one', 'Core1'), flashing('two', 'XL')],
+        flashStates,
+        onFlash: () => Promise.resolve(flashed),
+      },
+    });
+
+    await page
+      .getByRole('button', { name: 'Flash COREONE_6.4.0.bbf on a printer' })
+      .click();
+    const confirm = body().getByRole('button', { name: 'Flash', exact: true });
+    await expect.element(confirm).toBeDisabled();
+    await body().getByRole('radio', { name: 'XL' }).click();
+    await expect.element(confirm).toBeEnabled();
+  });
+
+  it('keeps the dialog open with the printer’s words when it refuses', async () => {
+    const onFlashed = vi.fn();
+    const said = vi.spyOn(toast, 'success');
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [flashing('one', 'Core1')],
+        flashStates,
+        onFlashed,
+        onFlash: () =>
+          Promise.resolve({
+            ...flashed,
+            ok: false,
+            faultCode: 'core.printer/COMMAND_REFUSED',
+            machineReason: 'Printer is busy',
+          }),
+      },
+    });
+
+    await page
+      .getByRole('button', { name: 'Flash COREONE_6.4.0.bbf on a printer' })
+      .click();
+    await body().getByRole('button', { name: 'Flash', exact: true }).click();
+
+    await expect.element(body().getByText('Printer is busy')).toBeVisible();
+    await expect.element(body().getByRole('dialog')).toBeVisible();
+    // A refusal is never told as a flash that started.
+    expect(onFlashed).not.toHaveBeenCalled();
+    expect(said).not.toHaveBeenCalled();
+  });
+
+  // A flash cannot be undone, so a printer whose server never said when it
+  // flashes is shown and cannot be picked.
+  it('offers no flash where the server has not said when a printer flashes', async () => {
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [flashing('one', 'Core1')],
+        onFlash: () => Promise.resolve(flashed),
+      },
+    });
+
+    await page
+      .getByRole('button', { name: 'Flash COREONE_6.4.0.bbf on a printer' })
+      .click();
+    await expect
+      .element(
+        body().getByText(
+          'The server has not said when this printer can flash firmware.',
+        ),
+      )
+      .toBeVisible();
+    await expect
+      .element(body().getByRole('button', { name: 'Flash', exact: true }))
+      .toBeDisabled();
+  });
+
+  it('has no axe violations with the flash dialog open', async () => {
+    await render(StorageScreen, {
+      props: {
+        storage: source({ entries: firmware }),
+        store,
+        devices: [flashing('one', 'Core1')],
+        flashStates,
+        onFlash: () => Promise.resolve(flashed),
+      },
+    });
+
+    await page
+      .getByRole('button', { name: 'Flash COREONE_6.4.0.bbf on a printer' })
+      .click();
+    await expect.element(body().getByRole('dialog')).toBeVisible();
+
+    await expectNoViolations(document.body);
   });
 });
 

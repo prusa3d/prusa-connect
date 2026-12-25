@@ -2,7 +2,12 @@ import type { Snippet } from 'svelte';
 
 import type { PrinterStorages, Storage } from '../../data';
 import type { RunningTransferRow } from '../../data/running-transfers.svelte';
-import type { Device, PrintAction, StateTransition } from '../../domain';
+import type {
+  Device,
+  FlashAction,
+  PrintAction,
+  StateTransition,
+} from '../../domain';
 import type { ListingStore } from '../../primitives';
 
 /** What this screen reads of the server's own files. */
@@ -133,4 +138,49 @@ export interface StorageScreenProps {
   onPrint?: PrintAction | undefined;
   /** Called with the printers' ids once every one of them has taken the file. */
   onPrinted?: ((deviceIds: readonly string[]) => void) | undefined;
+  /**
+   * Sends one firmware image to one printer and flashes it. With it, and a
+   * printer whose firmware flashes, a firmware image's row offers Flash.
+   */
+  onFlash?: FlashAction | undefined;
+  /**
+   * The states a device kind takes a flash in, as the server's vocabulary
+   * names them. A kind it answers nothing for is offered no flash.
+   */
+  flashStates?: ((kind: string) => readonly string[] | undefined) | undefined;
+  /** Called with the printer's id once it has taken the flash. */
+  onFlashed?: ((deviceId: string) => void) | undefined;
+}
+
+/** The firmware image the flash dialog is about, on a storage of this server. */
+export interface FlashableFile {
+  /** The last segment of the path, which is also the name it lands under. */
+  readonly name: string;
+  /** The storage this server declares the image on. */
+  readonly storage: string;
+  /** The image's path inside that storage. */
+  readonly source: string;
+}
+
+export interface StorageFlashDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The image to flash. Absent keeps the dialog shut. */
+  file: FlashableFile | undefined;
+  /** Every printer this server holds. The dialog keeps those that flash. */
+  devices: readonly Device[];
+  /** The moves between states each device kind declared. */
+  transitions?: readonly StateTransition[] | undefined;
+  /** The printers held by another operator or by a command still running. */
+  locked?: readonly string[] | undefined;
+  /** The printers that answered and have no USB drive to put the image on. */
+  noStorage?: readonly string[] | undefined;
+  /** The states each device kind takes a flash in. */
+  flashStates?: ((kind: string) => readonly string[] | undefined) | undefined;
+  /** Every transfer the server is running, for how far the image got. */
+  transfers?: readonly RunningTransferRow[] | undefined;
+  /** Sends the image and flashes it. */
+  onFlash: FlashAction;
+  /** Called with the printer's id once it has taken the flash. */
+  onFlashed?: ((deviceId: string) => void) | undefined;
 }

@@ -20,6 +20,7 @@
   } from '../../../primitives';
   import fileIcon from '../../storage/assets/file.svg';
   import folderIcon from '../../storage/assets/folder.svg';
+  import FirmwareGlyph from '../../storage/firmware-glyph.svelte';
   import PrinterFileActions from './printer-file-actions.svelte';
   import PrinterFileRow from './printer-file-row.svelte';
   import type { PrinterFileEntry, PrinterFileRowContext } from './types';
@@ -101,7 +102,9 @@
       <FileThumbnail
         name={row.nameOf(entry)}
         thumbnailUrl={row.thumbnailOf(entry)}
-        glyphSrc={entry.folder ? folderIcon : fileIcon}
+        {...row.isFirmware(entry)
+          ? { glyph: FirmwareGlyph }
+          : { glyphSrc: entry.folder ? folderIcon : fileIcon }}
         size={entry.folder ? 'md' : 'wide'}
         class={entry.folder
           ? '@max-sm/printer-file-listing:hidden'
