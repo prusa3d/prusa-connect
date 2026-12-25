@@ -87,7 +87,41 @@ func TestAnEnclosureSwitchedOffTakesItsReadingAway(t *testing.T) {
 
 	printer.text(t, `{"state":"IDLE","progress":0}`)
 	printer.text(t, `{"state":"IDLE","temp_bed":24.0}`)
-	printer.awaitDialogTree(t, map[string]string{bedPath: "24.0", chamberTempPath: "null"})
+	printer.awaitDialogTree(t, map[string]string{
+		bedPath: "24.0", chamberTempPath: "null",
+		"/enclosure/fan_rpm": "null", "/enclosure/filter_time_used_s": "null",
+	})
+}
+
+// The XL can report the fan and filter while it has no temperature estimate.
+func TestEnclosureCountersWithoutTemperature(t *testing.T) {
+	t.Parallel()
+
+	printer := standHostile(t)
+
+	printer.text(t, `{"state":"IDLE","temp_bed":25,"enclosure":{"temp":0,"fan_rpm":0,"time_in_use":0}}`)
+	printer.awaitDialogTree(t, map[string]string{
+		chamberTempPath: "null", "/enclosure/fan_rpm": "0", "/enclosure/filter_time_used_s": "0",
+	})
+
+	printer.text(t, `{"state":"IDLE","progress":0}`)
+	printer.text(t, `{"state":"IDLE","temp_bed":26,"enclosure":{"fan_rpm":1500,"time_in_use":null}}`)
+	printer.text(t, `{"state":"IDLE","enclosure":{"fan_rpm":-1,"time_in_use":12.5}}`)
+	printer.text(t, `{"state":"IDLE","progress":1}`)
+	printer.awaitDialogTree(t, map[string]string{"/job/progress": "1"})
+
+	if got := printer.dialogValue("/enclosure/fan_rpm"); got != "1500" {
+		t.Errorf("fan speed after a negative reading is %q, want 1500", got)
+	}
+
+	if got := printer.dialogValue("/enclosure/filter_time_used_s"); got != "0" {
+		t.Errorf("filter time after a reduced frame and invalid counters is %q, want 0", got)
+	}
+
+	printer.text(t, `{"state":"IDLE","temp_bed":24}`)
+	printer.awaitDialogTree(t, map[string]string{
+		"/enclosure/fan_rpm": "null", "/enclosure/filter_time_used_s": "null",
+	})
 }
 
 // A machine with no chamber gets no chamber node from its full frames.

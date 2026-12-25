@@ -193,6 +193,18 @@ func TestAnXLWithItsEnclosureReportsTheChamberReading(t *testing.T) {
 		watch := &stateWatch{rig: rig, session: session, seen: map[string]string{}}
 
 		watch.await(t, "/temperature/chamber", "25")
+		watch.await(t, "/enclosure/fan_rpm", "1500")
+		watch.await(t, "/enclosure/filter_time_used_s", "3600")
+
+		// Read past the next full frame. Its bed reading comes before the enclosure.
+		for range 2 {
+			delete(watch.seen, "/temperature/bed")
+			watch.await(t, "/temperature/bed", "25")
+		}
+
+		if watch.seen["/enclosure/fan_rpm"] != "1500" || watch.seen["/enclosure/filter_time_used_s"] != "3600" {
+			t.Errorf("the XL lost its enclosure readings: %v", watch.seen)
+		}
 
 		if target, written := watch.seen["/temperature/chamber_target"]; written {
 			t.Errorf("an XL wrote a chamber target of %s, and it has none", target)
