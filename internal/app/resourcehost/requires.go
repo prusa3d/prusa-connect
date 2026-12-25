@@ -73,6 +73,7 @@ func Capabilities() []string {
 		deviceapi.MethodRename,
 		storageapi.MethodStat, storageapi.MethodRead, storageapi.MethodList,
 		storageapi.MethodFetch, storageapi.MethodWrite, storageapi.MethodMove,
+		storageapi.MethodDelete,
 		cameraapi.MethodAccept,
 		accessapi.MethodCheck, accessapi.MethodPeople,
 		linkapi.MethodChanged,
