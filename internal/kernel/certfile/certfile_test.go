@@ -276,17 +276,30 @@ func copyFile(t *testing.T, from, to string) {
 	require.NoError(t, os.WriteFile(to, data, 0o600))
 }
 
-// touch moves each file's modification time a minute past where it is. Inside
-// a synctest bubble the clock reads the year 2000, so a time taken from it would
-// move the file back rather than forward.
+// touch moves each file's modification time a minute past the newest file in
+// its directory. Two files written within one tick of the file system's clock
+// have the same time, so a minute past the file's own would not order them.
+// Inside a synctest bubble the clock reads the year 2000, so a time taken from
+// it would move the file back rather than forward.
 func touch(t *testing.T, paths ...string) {
 	t.Helper()
 
 	for _, path := range paths {
-		info, err := os.Stat(path)
+		siblings, err := filepath.Glob(filepath.Join(filepath.Dir(path), "*.pem"))
 		require.NoError(t, err)
 
-		later := info.ModTime().Add(time.Minute)
+		var newest time.Time
+
+		for _, sibling := range siblings {
+			info, statErr := os.Stat(sibling)
+			require.NoError(t, statErr)
+
+			if info.ModTime().After(newest) {
+				newest = info.ModTime()
+			}
+		}
+
+		later := newest.Add(time.Minute)
 		require.NoError(t, os.Chtimes(path, later, later))
 	}
 }
