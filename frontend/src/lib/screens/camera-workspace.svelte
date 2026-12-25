@@ -89,6 +89,7 @@
 <CameraStage
   {...feed}
   overview
+  autoplay
   {shortcuts}
   view={drawsView ? view : undefined}
   {overlay}

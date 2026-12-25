@@ -96,7 +96,6 @@ const playing = async (): Promise<{ go: (path: string) => void }> => {
   Object.defineProperty(ctx, 'params', { get: () => router.params });
 
   await render(WithSlots, { props: { registry, screen: PrinterDetail, ctx } });
-  await page.getByRole('button', { name: 'Play bed-cam live' }).click();
   await expect.element(page.getByText('live bed-cam')).toBeVisible();
 
   return {
