@@ -91,11 +91,18 @@ var dialogPaths = []string{
 	dialogIDPath, dialogCodePath, dialogTitlePath, dialogTextPath, dialogButtonsPath,
 }
 
+// chamberSlotPaths is the chamber and enclosure readings that are removed once when they end, so no backlog may
+// lose one. A frame can refill them at any time, so they take turns with the queue. See Session.takeReserved.
+//
+//nolint:gochecknoglobals // a fixed list, read-only after init.
+var chamberSlotPaths = []string{chamberTempPath, enclosureFanPath, filterTimePath}
+
 // reservedPath reports whether a path reaches the host whatever the backlog is
-// doing: the dialog, what INFO says about the tools, and which tools are
-// active. See Session.report.
+// doing: the dialog, what INFO says about the tools, which tools are active,
+// and the paths in chamberSlotPaths. See Session.report.
 func reservedPath(path string) bool {
-	return slices.Contains(dialogPaths, path) || hardwarePath(path) || activityPath(path)
+	return slices.Contains(dialogPaths, path) || slices.Contains(chamberSlotPaths, path) ||
+		hardwarePath(path) || activityPath(path)
 }
 
 // The printer states in which a dialog is up, which are the two names the

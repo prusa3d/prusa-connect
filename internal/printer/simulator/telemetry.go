@@ -270,7 +270,9 @@ func (p *Printer) telemetryFields() map[string]any {
 	}
 
 	if p.cfg.Enclosure {
-		p.sendChanged(fields, "enclosure", p.enclosureFields(printing))
+		// Every frame carries temp_bed. Without this block a full frame
+		// tells the host the XL enclosure was switched off.
+		fields["enclosure"] = p.enclosureFields(printing)
 	}
 
 	switch {

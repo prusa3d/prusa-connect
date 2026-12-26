@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/stretchr/testify/require"
 
@@ -484,4 +485,67 @@ func TestFlatMaterialStaysAbbreviationOnly(t *testing.T) {
 	require.Equal(t, `"PLA"`, got[tool("0", connectorapi.MaterialAbbreviation)])
 	require.NotContains(t, got, tool("0", connectorapi.MaterialInstanceUUID))
 	require.NotContains(t, got, tool("0", connectorapi.MaterialColor))
+}
+
+// An INFO removes a tool reading from a slot, and the reading comes back through the queue. The removal goes
+// first, also when the round of slots has already passed its path.
+func TestAToolRemovalGoesBeforeANewerQueuedReading(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		identity := queuedIdentity
+		identity.Model = "XL"
+		session := newSession(settings{identity: identity, storage: defaultStorage})
+		t.Cleanup(func() { _ = session.Close() })
+
+		whole := info(t, fixtureFrame(t, "info-xl.json", nil))
+		feed(session, whole)
+		toolPatches(session)
+
+		// The pump holds a slot whose path sorts after the reading's.
+		feed(session, telemetry(t, []byte(`{"tools":{"1":{"active":true}}}`)))
+		synctest.Wait()
+
+		feed(session, info(t, fixtureFrame(t, "info-error.json", nil)))
+		feed(session, whole)
+		feed(session, telemetry(t, fixtureFrame(t, "telemetry-xl.json", nil)))
+
+		require.Equal(t, "215.3", toolPatches(session)["/tools/0/nozzle_temp"])
+	})
+}
+
+// An INFO sent again and again fills its removal slots again and again. The queue still gets its turns.
+func TestARepeatedInfoDoesNotHoldTheQueue(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		identity := queuedIdentity
+		identity.Model = "XL"
+		session := newSession(settings{identity: identity, storage: defaultStorage})
+		t.Cleanup(func() { _ = session.Close() })
+
+		whole := info(t, fixtureFrame(t, "info-xl.json", nil))
+		feed(session, whole)
+		feed(session, telemetry(t, []byte(`{"state":"IDLE","temp_bed":25,"enclosure":{"temp":31}}`)))
+
+		readings := map[string]string{}
+		drainReadings(session, readings)
+
+		later := telemetry(t, []byte(`{"state":"PRINTING","temp_bed":90}`))
+
+		// The host takes one patch for each frame.
+		for frame := range 800 {
+			if frame%20 == 0 {
+				feed(session, whole)
+			}
+
+			feed(session, later)
+			synctest.Wait()
+
+			patch := <-session.State()
+			readings[patch.Path] = string(patch.Value)
+		}
+
+		require.Subset(t, readings, map[string]string{bedPath: "90", chamberTempPath: "null"})
+	})
 }

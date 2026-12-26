@@ -136,14 +136,14 @@ type Session struct {
 	patches chan connectorapi.StatePatch
 
 	// filled tells patchPump that a reserved slot holds something. It carries
-	// one wake-up, because the pump reads every slot each time round.
+	// one wake-up, because the pump looks at the slots before it waits.
 	filled chan struct{}
 	// reservedMu guards reserved. It is a lock of its own because patchPump
 	// takes it for every patch and mu is held by the command paths.
 	reservedMu sync.Mutex
-	// reserved is one slot per dialog path, per tool path INFO writes and per
-	// path a tool removal names, holding the newest value for that path until
-	// the host takes it. See Session.report, hardwarePath and reportTools.
+	// reserved is one slot per path reservedPath names and per path a tool
+	// removal names, holding the newest value for that path until the host
+	// takes it. See Session.report, Session.takeReserved and reportTools.
 	reserved map[string]connectorapi.StatePatch
 
 	// refresh carries a request to ask the printer what the print is now. It
@@ -269,6 +269,9 @@ type Session struct {
 	// chamberReported is whether the chamber reading in the tree is one this
 	// session wrote. Only the telemetry dispatch reads and writes it.
 	chamberReported bool
+	// The XL can report these two values even when it has no temperature reading.
+	enclosureFanReported bool
+	filterTimeReported   bool
 	// storagesReported is whether the connection held now has answered an
 	// INFO, and storagesChanged wakes a reader when an INFO moves either.
 	storagesReported bool
@@ -936,40 +939,6 @@ func (s *Session) settleAnswer(id uint32, name string, settled func(*call) outco
 	pending.settle(settled(pending))
 }
 
-// patchPump is the only writer to patches, and therefore the only thing that
-// closes it. Closing from Close while a reader was writing is the race this
-// shape removes rather than guards.
-//
-// A reserved slot goes before the queue. There is one slot per dialog field and
-// they refill only when the dialog moves, so telemetry waits behind a bounded
-// number of patches rather than behind a stream.
-func (s *Session) patchPump() {
-	defer close(s.patches)
-
-	for {
-		if patch, waiting := s.takeReserved(); waiting {
-			select {
-			case s.patches <- patch:
-				continue
-			case <-s.done:
-				return
-			}
-		}
-
-		select {
-		case <-s.done:
-			return
-		case <-s.filled:
-		case patch := <-s.inbox:
-			select {
-			case s.patches <- patch:
-			case <-s.done:
-				return
-			}
-		}
-	}
-}
-
 // report queues one state patch for the host. It never blocks, and that is the
 // whole point: one goroutine reads the socket, so a patch that waited for the
 // host would also hold up the event carrying a command's result, and a host
@@ -982,7 +951,8 @@ func (s *Session) patchPump() {
 // of it, so a dropped one leaves an operator in front of a machine waiting on a
 // question that no reader is told about. Each path in dialogPaths therefore has
 // a slot of its own that no backlog evicts, and so has each tool path INFO
-// writes, because INFO is not repeated either.
+// writes, because INFO is not repeated either. A path in chamberSlotPaths has
+// one too, because the removal of its reading is sent once.
 func (s *Session) report(patch connectorapi.StatePatch) {
 	if reservedPath(patch.Path) {
 		s.reserve(patch)
@@ -1030,41 +1000,6 @@ func (s *Session) reserve(patch connectorapi.StatePatch) {
 	}
 }
 
-// takeReserved removes the next patch waiting in a slot: the dialog first, in
-// the order dialogPaths gives, so one dialog reaches the host the same way
-// twice, and then the tool paths in path order.
-func (s *Session) takeReserved() (connectorapi.StatePatch, bool) {
-	s.reservedMu.Lock()
-	defer s.reservedMu.Unlock()
-
-	if len(s.reserved) == 0 {
-		return connectorapi.StatePatch{}, false
-	}
-
-	for _, path := range dialogPaths {
-		patch, waiting := s.reserved[path]
-		if !waiting {
-			continue
-		}
-
-		delete(s.reserved, path)
-
-		return patch, true
-	}
-
-	first := ""
-	for path := range s.reserved {
-		if first == "" || path < first {
-			first = path
-		}
-	}
-
-	patch := s.reserved[first]
-	delete(s.reserved, first)
-
-	return patch, true
-}
-
 // The host reads what this connection has cost through connectorapi.CountsLink.
 var _ connectorapi.CountsLink = (*Session)(nil)
 
@@ -1075,9 +1010,9 @@ var _ connectorapi.ReportsPeer = (*Session)(nil)
 // reading them. It is a counter rather than a log line per patch, because the
 // condition it reports repeats four times a second.
 //
-// A dialog is never among them. Session.report holds one slot per dialog field
-// that the queue cannot evict, so this number counts the paths a later frame
-// repeats and nothing else.
+// Only queued patches count. A reserved slot keeps the newest value for its
+// path, so a full queue cannot discard a dialog or an enclosure reading.
+// A later frame repeats most queued values, but a JOB_INFO value can be lost.
 func (s *Session) Dropped() uint64 { return s.dropped.Load() }
 
 // Refused is how many frames the printer sent that this dialect could not read

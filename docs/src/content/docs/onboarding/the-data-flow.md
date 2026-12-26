@@ -26,27 +26,29 @@ Every hop names its file, and the two share a middle: the
      |
      | websocket text frame
      v
- [1] xbuddy.Session.read              internal/connector/xbuddy/inbound.go:72
+ [1] xbuddy.Session.read              internal/connector/xbuddy/inbound.go:175
      |    one goroutine per connection. Reading in one goroutine is what
      |    keeps the printer's own ordering
      v
- [2] classify, then dispatch         internal/connector/xbuddy/inbound.go:107
+ [2] classify, then dispatch         internal/connector/xbuddy/wire.go:244
+     |                                internal/connector/xbuddy/inbound.go:264
      |    telemetry, an event, or a block request
      v
- [3] dispatchTelemetry               internal/connector/xbuddy/inbound.go:157
+ [3] dispatchTelemetry               internal/connector/xbuddy/inbound.go:341
      |    each known key becomes one StatePatch on a fixed path. Keys are
      |    emitted sorted, and each value is passed through as the printer
      |    encoded it: re-encoding a number here would change it
      v
- [4] Session.report                  internal/connector/xbuddy/session.go:799
+ [4] Session.report                  internal/connector/xbuddy/session.go:956
      |    a bounded inbox. It never blocks: it drops the oldest and counts
      |    it, because a patch that waited for the host would also hold up
-     |    the event carrying a command's result. A dialog path is the
-     |    exception and holds a slot the backlog cannot evict, because no
-     |    later frame repeats what a dialog said
+     |    the event carrying a command's result. A reserved path, such as
+     |    a dialog's, holds a slot with its newest value instead, which
+     |    the backlog cannot evict
      v
- [5] Session.patchPump, State()      internal/connector/xbuddy/session.go:774
-     |    the only writer to the channel, and the only thing that closes it
+ [5] Session.patchPump, State()      internal/connector/xbuddy/backlog.go:100
+     |    the only writer to the channel, and the only thing that closes it.
+     |    It takes turns between the slots and the queue
      v
  [6] devices.pump                                internal/app/devices.go:436
      |    one goroutine per printer. It records the patch on the state tree
@@ -82,18 +84,22 @@ Every hop names its file, and the two share a middle: the
 ### What happens at each hop
 
 **[1] to [3]** are the dialect's business. The telemetry key to state path
-table is `internal/connector/xbuddy/inbound.go:49`. A key that table does not
+table is `internal/connector/xbuddy/inbound.go:155`. A key that table does not
 carry is not emitted, because inventing a path in a driver would put a second
 copy of the state vocabulary there. A frame the dialect cannot read at all is
 dropped and counted (`Session.refuse`,
-`internal/connector/xbuddy/inbound.go:561`) rather than hung up on.
+`internal/connector/xbuddy/inbound.go:577`) rather than hung up on.
 
 **[4]** is the one place backpressure is decided, and it decides by asking
 whether the printer will say the thing again. Telemetry is a repeating snapshot,
 so the oldest patch is dropped, the newest frame carries what it said, and
 `Dropped()` counts it. A dialog is written when it moves and repeated by
 nothing, so each of the five dialog paths holds a slot the backlog cannot evict
-and `Dropped()` never counts one.
+and `Dropped()` never counts one. A slot is a place for the newest value of one
+path. The tool paths that are sent once have slots too. So do the chamber
+temperature, the enclosure fan speed and the filter time, because each of their
+removals is sent once. A dialog slot goes first. The other slots and the queue
+take turns, so none of them waits for ever behind a slot that keeps refilling.
 
 **[6]** is where the domain starts. `devices.pump` reads the state
 [channel](../glossary.md#channel) and the reachability channel on the same
