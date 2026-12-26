@@ -1,0 +1,2 @@
+### Added
+- `MaterialSwatch` in `@prusa/connect-ui` takes an optional `photo` of the filament and shows it in a tooltip while the swatch is hovered or focused. A photo that cannot load shows the material drawn by `MaterialArt` in the filament's colour, with the words "No photo". Pass `focusable={false}` when the swatch sits inside a button or a link, so the photo shows on hover and no focusable element sits inside another.
