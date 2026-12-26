@@ -1719,7 +1719,8 @@ describe('PrinterControlsPanel', () => {
       );
       await renderPlate({ x: 10, y: 105, z: 2 }, onCommand);
 
-      dragNozzle(-plotSize().width / 5, 0);
+      // The nozzle stands at 10 of 250 mm; a little further is still the edge.
+      dragNozzle(-plotSize().width / 25 - 20, 0);
 
       await expect.poll(() => onCommand.mock.calls.length).toBe(1);
       expect(onCommand).toHaveBeenCalledWith('core.command.move', {
@@ -1734,8 +1735,7 @@ describe('PrinterControlsPanel', () => {
       );
       await renderPlate({ x: -1, y: -4, z: 2 }, onCommand);
 
-      const { width, height } = plotSize();
-      dragNozzle(-width / 4, height / 4);
+      dragNozzle(-20, 20);
 
       await expect
         .element(
@@ -1743,6 +1743,340 @@ describe('PrinterControlsPanel', () => {
         )
         .toBeVisible();
       expect(onCommand).not.toHaveBeenCalled();
+    });
+
+    const field = (axis: 'X' | 'Y' | 'Z') =>
+      page.getByRole('spinbutton', { name: `${axis}-axis` });
+    const accept = () =>
+      vi.fn(() => Promise.resolve({ kind: 'accepted' as const }));
+
+    it('moves X and Y together to the figures typed', async () => {
+      const onCommand = accept();
+      const reported = await renderPlate({ x: 100, y: 75, z: 25 }, onCommand);
+
+      await field('X').fill('120.5');
+      await field('Y').fill('60');
+      expect(onCommand).not.toHaveBeenCalled();
+      await page.getByRole('button', { name: 'Move X / Y' }).click();
+
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith('core.command.move', {
+        feedrate: '3000',
+        x: '20.5',
+        y: '-15',
+      });
+      // The fields hold where the move goes until the printer reports it.
+      await expect.element(field('X')).toHaveValue(120.5);
+      await expect.element(field('X')).toHaveAttribute('readonly');
+      await expect.element(page.getByText('100 mm')).toBeVisible();
+
+      reported.x = 120.5;
+      reported.y = 60;
+      await expect.element(field('X')).toHaveValue(null);
+      await expect.element(field('X')).not.toHaveAttribute('readonly');
+      await expect.element(page.getByText('120.5 mm')).toBeVisible();
+    });
+
+    it('moves only the axis a figure was typed for, on Enter', async () => {
+      const onCommand = accept();
+      await renderPlate({ x: 100, y: 75, z: 25 }, onCommand);
+
+      await field('Y').fill('80');
+      await userEvent.keyboard('{Enter}');
+
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith('core.command.move', {
+        feedrate: '3000',
+        y: '5',
+      });
+    });
+
+    it('moves Z to the figure typed', async () => {
+      const onCommand = accept();
+      await renderPlate({ x: 100, y: 75, z: 25 }, onCommand);
+
+      await field('Z').fill('30.25');
+      await page.getByRole('button', { name: 'Move Z', exact: true }).click();
+
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith('core.command.move_z', {
+        feedrate: '600',
+        distance: '5.25',
+      });
+    });
+
+    it('refuses a typed figure off the plate, and says the limit', async () => {
+      const onCommand = accept();
+      await renderPlate({ x: 100, y: 75, z: 25 }, onCommand);
+
+      await field('X').fill('251');
+      await expect.element(page.getByText('At most 250 mm')).toBeVisible();
+      await userEvent.keyboard('{Enter}');
+      expect(onCommand).not.toHaveBeenCalled();
+
+      await field('X').fill('-1');
+      await userEvent.keyboard('{Enter}');
+      await expect.element(page.getByText('At least 0 mm')).toBeVisible();
+      expect(onCommand).not.toHaveBeenCalled();
+
+      await field('X').fill('250');
+      await userEvent.keyboard('{Enter}');
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith('core.command.move', {
+        feedrate: '3000',
+        x: '150',
+      });
+    });
+
+    it('sends nothing for a typed figure left or taken back', async () => {
+      const onCommand = accept();
+      await renderPlate({ x: 100, y: 75, z: 25 }, onCommand);
+
+      await field('X').fill('120');
+      await field('Z').click();
+      await expect.element(field('X')).toHaveValue(120);
+
+      await field('X').click();
+      await userEvent.keyboard('{Escape}{Enter}');
+      await expect.element(field('X')).toHaveValue(null);
+      expect(onCommand).not.toHaveBeenCalled();
+    });
+
+    it('lights the move button once a figure typed can be sent', async () => {
+      const onCommand = accept();
+      await renderPlate({ x: 100, y: 75, z: 25 }, onCommand);
+      const xy = page.getByRole('button', { name: 'Move X / Y' });
+      const z = page.getByRole('button', { name: 'Move Z', exact: true });
+      const lit = 'bg-button-accent';
+
+      await expect.element(xy).not.toHaveClass(lit);
+      await field('X').fill('120');
+      await expect.element(xy).toHaveClass(lit);
+      await expect.element(z).not.toHaveClass(lit);
+
+      // One figure off the plate holds both back.
+      await field('Y').fill('-5');
+      await expect.element(xy).not.toHaveClass(lit);
+      await field('Y').fill('60');
+      await expect.element(xy).toHaveClass(lit);
+
+      await xy.click();
+      expect(onCommand).toHaveBeenCalledOnce();
+      await expect.element(xy).not.toHaveClass(lit);
+    });
+
+    it('drops a typed figure once a step moves the printer', async () => {
+      const onCommand = accept();
+      const reported = await renderPlate({ x: 100, y: 75, z: 25 }, onCommand);
+
+      await field('Y').fill('200');
+      await page.getByRole('button', { name: 'X+', exact: true }).click();
+      await expect.element(field('X')).toHaveValue(110);
+      await expect.element(field('Y')).toHaveValue(null);
+
+      reported.x = 110;
+      await expect.element(field('X')).toHaveValue(null);
+      await expect.element(field('Y')).toHaveValue(null);
+    });
+
+    it('shows where the nozzle is dragged to before it is let go', async () => {
+      const onCommand = accept();
+      await renderPlate({ x: 100, y: 105, z: 25 }, onCommand);
+
+      const { button } = nozzleAt();
+      button.setPointerCapture = () => undefined;
+      const { left, top } = button.getBoundingClientRect();
+      const pointer = (type: string, dx: number) =>
+        new PointerEvent(type, {
+          bubbles: true,
+          button: 0,
+          pointerId: 1,
+          isPrimary: true,
+          clientX: left + dx,
+          clientY: top,
+        });
+      const tenth = plotSize().width / 10;
+
+      button.dispatchEvent(pointer('pointerdown', 0));
+      button.dispatchEvent(pointer('pointermove', tenth));
+      await expect.element(field('X')).toHaveValue(125);
+      await expect.element(field('Y')).toHaveValue(105);
+
+      button.dispatchEvent(pointer('pointermove', 2 * tenth));
+      await expect.element(field('X')).toHaveValue(150);
+      await expect.element(page.getByText('100 mm')).toBeVisible();
+      expect(onCommand).not.toHaveBeenCalled();
+
+      button.dispatchEvent(pointer('pointercancel', 2 * tenth));
+      await expect.element(field('X')).toHaveValue(null);
+      expect(onCommand).not.toHaveBeenCalled();
+    });
+
+    it('shows where the Z slider is dragged to before it is let go', async () => {
+      const onCommand = accept();
+      await renderPlate({ x: 100, y: 75, z: 25 }, onCommand);
+
+      const slider = page
+        .getByRole('slider', { name: 'Z position in millimeters' })
+        .element()
+        .closest<HTMLElement>('[data-slot="slider"]')!;
+      const track = slider
+        .querySelector('[data-slot="slider-track"]')!
+        .getBoundingClientRect();
+      const press = {
+        clientX: track.left + track.width / 2,
+        clientY: track.top + track.height / 2,
+        bubbles: true,
+        pointerId: 1,
+        isPrimary: true,
+        button: 0,
+      };
+
+      slider.dispatchEvent(new PointerEvent('pointerdown', press));
+      await expect
+        .poll(() =>
+          Math.abs(
+            Number((field('Z').element() as HTMLInputElement).value) - 110,
+          ),
+        )
+        .toBeLessThan(5);
+      await expect
+        .element(page.getByText('25 mm', { exact: true }))
+        .toBeVisible();
+      expect(onCommand).not.toHaveBeenCalled();
+
+      document.dispatchEvent(new PointerEvent('pointerup', press));
+      await expect.poll(() => onCommand.mock.calls.length).toBe(1);
+    });
+
+    it('lets go of the nozzle dragged off the plate, and moves nothing', async () => {
+      const onCommand = accept();
+      await renderPlate({ x: 100, y: 105, z: 25 }, onCommand);
+
+      const { button } = nozzleAt();
+      button.setPointerCapture = () => undefined;
+      const { left, top } = button.getBoundingClientRect();
+      const { width } = plotSize();
+      const drag = (type: string, dx: number) =>
+        button.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            button: 0,
+            pointerId: 1,
+            isPrimary: true,
+            clientX: left + dx,
+            clientY: top,
+          }),
+        );
+      // The nozzle stands at 100 of 250 mm.
+      const toEdge = width * 0.6;
+
+      // A little past the edge still stops at it.
+      drag('pointerdown', 0);
+      drag('pointermove', toEdge + 20);
+      await expect.element(field('X')).toHaveValue(250);
+
+      drag('pointermove', toEdge + 60);
+      await expect.element(field('X')).toHaveValue(null);
+      await expect
+        .element(
+          page.getByText('Move canceled. Nothing was sent to the printer.'),
+        )
+        .toBeVisible();
+
+      // Coming back does not take it up again.
+      drag('pointermove', 20);
+      drag('pointerup', 20);
+      await expect.element(field('X')).toHaveValue(null);
+      expect(onCommand).not.toHaveBeenCalled();
+
+      // A new drag works as before.
+      drag('pointerdown', 0);
+      drag('pointermove', toEdge + 20);
+      drag('pointerup', toEdge + 20);
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith('core.command.move', {
+        feedrate: '3000',
+        x: '150',
+      });
+    });
+
+    it.each(['sideways', 'past the end', 'Escape'])(
+      'lets go of the Z handle and moves nothing: %s',
+      async (way) => {
+        const onCommand = accept();
+        await renderPlate({ x: 100, y: 75, z: 25 }, onCommand);
+
+        const slider = () =>
+          page
+            .getByRole('slider', { name: 'Z position in millimeters' })
+            .element()
+            .closest<HTMLElement>('[data-slot="slider"]')!;
+        const track = slider().getBoundingClientRect();
+        const card = slider().closest('section')!.getBoundingClientRect();
+        const at = { x: track.left + track.width / 2, y: track.top + 40 };
+        const pointer = (type: string, to: { x: number; y: number }) =>
+          new PointerEvent(type, {
+            bubbles: true,
+            button: 0,
+            pointerId: 1,
+            isPrimary: true,
+            clientX: to.x,
+            clientY: to.y,
+          });
+        const shown = () => (field('Z').element() as HTMLInputElement).value;
+
+        slider().dispatchEvent(pointer('pointerdown', at));
+        document.dispatchEvent(pointer('pointermove', { ...at, y: at.y + 5 }));
+        await expect.poll(shown).not.toBe('');
+        // Inside the card, off the line, it still holds.
+        document.dispatchEvent(
+          pointer('pointermove', { x: card.left + 4, y: at.y }),
+        );
+        document.dispatchEvent(
+          pointer('pointermove', { ...at, y: track.top - 20 }),
+        );
+        await expect.poll(shown).not.toBe('');
+
+        if (way === 'Escape') await userEvent.keyboard('{Escape}');
+        else
+          document.dispatchEvent(
+            pointer(
+              'pointermove',
+              way === 'sideways'
+                ? { x: card.left - 4, y: at.y }
+                : { ...at, y: track.top - 60 },
+            ),
+          );
+        await expect.poll(shown).toBe('');
+        await expect
+          .element(
+            page.getByText('Move canceled. Nothing was sent to the printer.'),
+          )
+          .toBeVisible();
+
+        document.dispatchEvent(pointer('pointermove', at));
+        document.dispatchEvent(pointer('pointerup', at));
+        await expect.poll(shown).toBe('');
+        expect(onCommand).not.toHaveBeenCalled();
+
+        // A new drag works as before.
+        slider().dispatchEvent(pointer('pointerdown', at));
+        document.dispatchEvent(pointer('pointerup', at));
+        await expect.poll(() => onCommand.mock.calls.length).toBe(1);
+      },
+    );
+
+    it('takes a figure back toward the plate from a position past it', async () => {
+      const onCommand = accept();
+      await renderPlate({ x: 100, y: -7, z: 2 }, onCommand);
+
+      await field('Y').fill('-8');
+      await userEvent.keyboard('{Enter}');
+      await expect.element(page.getByText('At least -7 mm')).toBeVisible();
+      expect(onCommand).not.toHaveBeenCalled();
+
+      await field('Y').fill('-2');
+      await userEvent.keyboard('{Enter}');
+      expect(onCommand).toHaveBeenCalledExactlyOnceWith('core.command.move', {
+        feedrate: '3000',
+        y: '5',
+      });
     });
 
     it('says why a drag is dropped when the reported position moved during it', async () => {

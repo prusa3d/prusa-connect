@@ -323,6 +323,7 @@
     <MotionCoordinates
       {limits}
       position={exactPosition}
+      target={expected}
       xyDisabled={coordinateXyDisabled}
       zDisabled={coordinateZDisabled}
       homeDisabled={coordinateHomeDisabled}
