@@ -274,6 +274,53 @@ describe('AddPrinterScreen', () => {
       .not.toBeInTheDocument();
   });
 
+  it('keeps that warning beside the approve button on the last step', async () => {
+    const asking: PendingPrinter = {
+      code: 'K7QF2RXA9C',
+      fingerprint: 'a1b2c3d4e5f60718',
+      model: 'MK4S',
+    };
+    const joined = [{ deviceId: 'd-9', name: 'MINI', href: '/printers/d-9' }];
+    const { rerender } = await render(AddPrinterScreen, {
+      props: screen({
+        initialStep: 'connected',
+        joined,
+        pending: [
+          { ...asking, replaces: { deviceId: 'd-1', name: 'Workshop MK4S' } },
+        ],
+      }),
+    });
+    const approve = page.getByRole('button', {
+      name: 'Approve MK4S, code K7QF2RXA9C',
+    });
+
+    // The list draws a table and rows and hides the one that does not fit. A
+    // hidden one has no role, so this finds the warning a person sees.
+    const warning = page.getByRole('alert');
+    await expect.element(approve).toBeVisible();
+    await expect
+      .element(warning)
+      .toMatchTextContent('This printer is already here as Workshop MK4S');
+    await expect.element(warning).toMatchTextContent(/takes away the access/);
+
+    await rerender(
+      screen({
+        initialStep: 'connected',
+        joined,
+        pending: [{ ...asking, replaces: { deviceId: 'd-1' } }],
+      }),
+    );
+    await expect
+      .element(warning)
+      .toMatchTextContent('This printer is already on this server');
+
+    await rerender(
+      screen({ initialStep: 'connected', joined, pending: [asking] }),
+    );
+    await expect.element(approve).toBeVisible();
+    await expect.element(warning).not.toBeInTheDocument();
+  });
+
   it('warns that a printer cannot dial a loopback host, and only then', async () => {
     const { rerender } = await render(AddPrinterScreen, {
       props: screen({ connection: { ...connection, host: 'localhost' } }),
@@ -407,6 +454,41 @@ describe('AddPrinterScreen', () => {
     await expect
       .element(page.getByRole('img', { name: 'Bench Works Tool Changer' }))
       .toBeVisible();
+  });
+
+  // Once one printer joins, the guide moves to its last step and the others
+  // are listed above it. That list drew no picture, so approving one printer
+  // took the pictures of the rest away.
+  it('keeps the picture of a printer still asking once another one joins', async () => {
+    const { rerender } = await render(AddPrinterScreen, {
+      props: screen({ pending, initialStep: 'waiting' }),
+    });
+    const core = page.getByRole('img', { name: 'Prusa CORE One' });
+    await expect.element(core).toBeVisible();
+    const drawn = core.element().getAttribute('src');
+
+    await rerender(
+      screen({
+        initialStep: 'waiting',
+        pending: pending.slice(1),
+        joined: [
+          {
+            deviceId: 'd-1',
+            name: 'MK4S CZPX',
+            model: 'MK4S',
+            href: '/printers/d-1',
+          },
+        ],
+      }),
+    );
+    await expect
+      .element(
+        page.getByRole('heading', { name: 'Printers waiting for approval' }),
+      )
+      .toBeVisible();
+
+    await expect.element(core).toBeVisible();
+    expect(core.element().getAttribute('src')).toBe(drawn);
   });
 
   it('asks before a rejection, and drops nothing until the answer', async () => {
