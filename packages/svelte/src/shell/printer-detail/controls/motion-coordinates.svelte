@@ -10,15 +10,20 @@
     Button,
     HeatbedIcon,
     HomeIcon,
+    Input,
+    Label,
     NozzleIcon,
     Slider,
     ToggleGroup,
     ToggleGroupItem,
   } from '../../../primitives';
+  import { INVALID_CONTROL } from '../../../primitives/field/variants';
+  import { outOfRange } from '../../../primitives/value-editor/out-of-range';
 
   let {
     limits,
     position,
+    target,
     xyDisabled,
     zDisabled,
     homeDisabled,
@@ -34,6 +39,8 @@
   }: {
     limits: Position;
     position: Partial<Record<Axis, number | undefined>>;
+    /** Where a move already sent is going, until the printer reports it. */
+    target?: Partial<Position> | undefined;
     xyDisabled: boolean;
     zDisabled: boolean;
     homeDisabled: boolean;
@@ -72,6 +79,10 @@
   let zSliderGeneration = $state(0);
   let xyDrag = $state.raw<PlateDrag>();
   let plot: HTMLDivElement;
+  let zCard: HTMLElement;
+  let zRuler: HTMLDivElement;
+  // The pointer that holds the Z handle, while one does.
+  let zPointer: number | undefined;
   const xy = $derived(xyTarget ?? position);
   const moving = $derived(
     busy || xyDrag !== undefined || zTarget !== undefined,
@@ -80,7 +91,76 @@
   const mm = (value: number) =>
     formatUnit(value, 'mm', { maximumFractionDigits: 2 });
   const round = (value: number) => Math.round(value * 10) / 10;
+  // How far a drag may run past an end and still stop at it, in pixels. A
+  // position at the very edge stays easy to reach, and a drag further out
+  // lets go without a move.
+  const SLACK = 32;
+  const past = (at: number, start: number, end: number) =>
+    at < start - SLACK || at > end + SLACK;
   const onPlate = (share: number) => Math.min(1, Math.max(0, share));
+
+  // What stands in the field under each reading. A drag, a slider and a move
+  // on its way show where they go; otherwise it is what a person typed.
+  const NOTHING_TYPED = { x: '', y: '', z: '' };
+  let typed = $state<Record<Axis, string>>({ ...NOTHING_TYPED });
+  // The axes whose field is still being typed in.
+  let typing = $state<Partial<Record<Axis, boolean>>>({});
+  const going = $derived<Partial<Position>>({
+    ...target,
+    ...xyTarget,
+    ...(zTarget !== undefined && { z: zTarget }),
+  });
+  const fieldText = (axis: Axis) =>
+    moving ? String(going[axis] ?? '') : typed[axis];
+  // From a reading past the plate, the field reaches as far as the reading.
+  const range = (axis: Axis) => ({
+    min: Math.min(0, position[axis] ?? 0),
+    max: Math.max(limits[axis], position[axis] ?? 0),
+    unit: ' mm',
+  });
+  const figure = (axis: Axis) =>
+    typed[axis] === '' ? undefined : Number(typed[axis]);
+  const refusal = (axis: Axis) =>
+    moving
+      ? undefined
+      : outOfRange(
+          figure(axis) ?? Number.NaN,
+          range(axis),
+          typing[axis] === true,
+        );
+
+  // Something is typed and every figure can be sent, so the button stands out.
+  // A figure still being typed counts as it stands.
+  const ready = (axes: readonly Axis[]) =>
+    !moving &&
+    axes.some((axis) => figure(axis) !== undefined) &&
+    axes.every(
+      (axis) =>
+        outOfRange(figure(axis) ?? Number.NaN, range(axis), false) ===
+        undefined,
+    );
+
+  // Every move leaves through here, so a figure typed before a step or a drag
+  // does not stand there as the next move.
+  function send(next: Partial<Position>) {
+    localFeedback = undefined;
+    typed = { ...NOTHING_TYPED };
+    onMove(next);
+  }
+
+  function moveToTyped(axes: readonly Axis[]) {
+    if (moving || (axes.includes('z') ? zDisabled : xyDisabled)) return;
+    for (const axis of axes) typing[axis] = false;
+    if (axes.some((axis) => refusal(axis) !== undefined)) return;
+    const next: Partial<Position> = {};
+    for (const axis of axes) {
+      const to = figure(axis);
+      // The readings show hundredths, so a move asks for no more.
+      if (to !== undefined) next[axis] = Math.round(to * 100) / 100;
+    }
+    if (Object.keys(next).length > 0) send(next);
+  }
+
   // The slider holds 0 to the build volume in 0.1 mm steps. A reading off
   // those is shown at the nearest one, so the slider does not pull it there
   // itself and report a change.
@@ -101,8 +181,7 @@
       localFeedback = t('printerDetailControls.coordinates.limit');
       return;
     }
-    localFeedback = undefined;
-    onMove({ [axis]: target });
+    send({ [axis]: target });
   }
 
   function beginPlateDrag(
@@ -121,6 +200,7 @@
     const { width, height } = plot.getBoundingClientRect();
     if (width === 0 || height === 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
+    localFeedback = undefined;
     xyDrag = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -134,6 +214,19 @@
   function movePlateDrag(event: PointerEvent) {
     const drag = xyDrag;
     if (event.pointerId !== drag?.pointerId || xyDisabled) return;
+    // Measured at the nozzle and not at the pointer, so one that stands at
+    // the edge can be taken by its outer half.
+    const nozzleX =
+      onPlate(drag.base.x / limits.x) * drag.width +
+      (event.clientX - drag.startX);
+    const nozzleY =
+      (1 - onPlate(drag.base.y / limits.y)) * drag.height +
+      (event.clientY - drag.startY);
+    if (past(nozzleX, 0, drag.width) || past(nozzleY, 0, drag.height)) {
+      cancelPlateDrag(event);
+      localFeedback = t('printerDetailControls.coordinates.dragCanceled');
+      return;
+    }
     const clamp = (axis: 'x' | 'y', value: number) =>
       Math.min(limits[axis], Math.max(0, round(value)));
     xyTarget = {
@@ -183,8 +276,7 @@
       localFeedback = t('printerDetailControls.coordinates.limit');
       return;
     }
-    localFeedback = undefined;
-    onMove(moved);
+    send(moved);
   }
 
   function plateKey(
@@ -217,9 +309,33 @@
   }
 
   function cancelHeightDrag() {
+    zPointer = undefined;
     zStart = undefined;
     zTarget = undefined;
     zSliderGeneration += 1;
+  }
+
+  function letGoOfHeight() {
+    cancelHeightDrag();
+    localFeedback = t('printerDetailControls.coordinates.dragCanceled');
+  }
+
+  // The slider follows its pointer anywhere on the page, so leaving is
+  // watched for here: past an end of the track, or out of the card sideways.
+  function watchHeightDrag(event: PointerEvent) {
+    if (event.pointerId !== zPointer) return;
+    const track = zRuler.getBoundingClientRect();
+    const card = zCard.getBoundingClientRect();
+    if (
+      past(event.clientY, track.top, track.bottom) ||
+      event.clientX < card.left ||
+      event.clientX > card.right
+    ) {
+      // The slider hears this move after the window does, and would take the
+      // drag up again.
+      event.stopPropagation();
+      letGoOfHeight();
+    }
   }
 
   function commitHeight(value: number) {
@@ -235,10 +351,20 @@
       value === shownZ(start)
     )
       return;
-    localFeedback = undefined;
-    onMove({ z: value });
+    send({ z: value });
   }
 </script>
+
+<!-- On the way down: the slider keeps a move it follows from coming back up. -->
+<svelte:window
+  onpointermovecapture={watchHeightDrag}
+  onpointerup={(event: PointerEvent) => {
+    if (event.pointerId === zPointer) zPointer = undefined;
+  }}
+  onkeydown={(event: KeyboardEvent) => {
+    if (event.key === 'Escape' && zPointer !== undefined) letGoOfHeight();
+  }}
+/>
 
 {#snippet direction(axis: Axis, sign: -1 | 1, icon: typeof ArrowUpIcon)}
   {@const label = `${axis.toUpperCase()}${sign === 1 ? '+' : '−'}`}
@@ -256,18 +382,92 @@
   </Button>
 {/snippet}
 
-{#snippet positionReading(axis: Axis)}
+{#snippet axisField(axis: Axis, off: boolean)}
   {@const value = position[axis]}
-  <div class="flex min-w-0 flex-wrap items-baseline justify-center gap-x-2">
-    <dt
-      class="font-mono text-xs font-medium tracking-wider text-muted-foreground"
-    >
-      {axis.toUpperCase()}
-    </dt>
-    <dd class="font-mono text-base tabular-nums" data-axis={axis}>
-      {value === undefined ? '—' : mm(value)}
-    </dd>
+  {@const error = refusal(axis)}
+  {@const id = `${uid}-${axis}-field`}
+  <!-- The label line says where the axis is, and the field where to send it. -->
+  <div class="flex min-w-0 flex-col gap-2">
+    <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+      <Label for={id}>
+        {t('printerDetailControls.coordinates.axis', {
+          axis: axis.toUpperCase(),
+        })}
+      </Label>
+      <span
+        id="{id}-reading"
+        class="font-mono text-sm tabular-nums"
+        data-axis={axis}>{value === undefined ? '—' : mm(value)}</span
+      >
+    </div>
+    <Input
+      {id}
+      type="number"
+      inputmode="decimal"
+      step="any"
+      autocomplete="off"
+      placeholder={t('printerDetailControls.coordinates.set', {
+        axis: axis.toUpperCase(),
+      })}
+      class={['font-mono tabular-nums', error && INVALID_CONTROL]}
+      value={fieldText(axis)}
+      disabled={off}
+      readonly={moving}
+      aria-invalid={error ? true : undefined}
+      aria-describedby={[
+        `${uid}-position`,
+        `${id}-reading`,
+        ...(error ? [`${id}-error`] : []),
+      ].join(' ')}
+      oninput={(event: Event & { currentTarget: HTMLInputElement }) => {
+        typed[axis] = event.currentTarget.value;
+        typing[axis] = true;
+      }}
+      onblur={() => {
+        typing[axis] = false;
+      }}
+      onkeydown={(event: KeyboardEvent) => {
+        if (event.key === 'Escape' && !moving) typed[axis] = '';
+      }}
+    />
+    {#if error}
+      <!-- eslint-disable no-restricted-syntax -- the field announces its own error, as Field does -->
+      <p id="{id}-error" role="alert" class="text-sm text-destructive-text">
+        {error}
+      </p>
+      <!-- eslint-enable no-restricted-syntax -->
+    {/if}
   </div>
+{/snippet}
+
+{#snippet moveTo(axes: readonly Axis[], name: string)}
+  {@const off = axes.includes('z') ? zDisabled : xyDisabled}
+  <!-- On a card of its own: a field has the panel's own colour and no edge. -->
+  <form
+    class="mt-auto flex flex-col gap-3 rounded-sm bg-card p-3"
+    novalidate
+    onsubmit={(event: SubmitEvent) => {
+      event.preventDefault();
+      moveToTyped(axes);
+    }}
+  >
+    <div class={['grid gap-3', axes.length > 1 && 'grid-cols-2']}>
+      {#each axes as axis (axis)}
+        {@render axisField(axis, off)}
+      {/each}
+    </div>
+    <Button
+      type="submit"
+      variant={ready(axes) && !off ? 'default' : 'secondary'}
+      size="md"
+      disabled={off}
+      aria-disabled={moving ||
+        axes.every((axis) => typed[axis] === '') ||
+        undefined}
+    >
+      {t('printerDetailControls.coordinates.move', { axes: name })}
+    </Button>
+  </form>
 {/snippet}
 
 {#snippet homeAction()}
@@ -430,18 +630,13 @@
           {@render direction('y', -1, ArrowDownIcon)}
         </div>
       </div>
-      <dl
-        aria-labelledby="{uid}-position {uid}-xy"
-        class="mt-auto grid grid-cols-2 divide-x divide-border border-t border-border py-2"
-      >
-        {@render positionReading('x')}
-        {@render positionReading('y')}
-      </dl>
+      {@render moveTo(['x', 'y'], t('printerDetailControls.jog.xy.label'))}
     </section>
 
     <section
       class="flex flex-col rounded-sm bg-surface p-3 sm:p-4"
       aria-labelledby="{uid}-z"
+      bind:this={zCard}
     >
       <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-3">
         <h4 id="{uid}-z" class="text-sm font-semibold">Z</h4>
@@ -466,6 +661,7 @@
         <div
           class="z-ruler relative flex w-20 justify-center px-6"
           data-parts={movingPart ? '' : undefined}
+          bind:this={zRuler}
         >
           <!-- The part that stays put is drawn at its end of the track, and the
                handle carries the part that moves. A model the app does not
@@ -514,18 +710,18 @@
                 zTarget = value;
               }}
               onValueCommit={commitHeight}
+              onpointerdown={(event: PointerEvent) => {
+                if (zDisabled || xyDrag || busy || event.button !== 0) return;
+                localFeedback = undefined;
+                zPointer = event.pointerId;
+              }}
               onpointercancel={cancelHeightDrag}
             />
           {/key}
         </div>
         {@render direction('z', bedOnZ ? 1 : -1, ArrowDownIcon)}
       </div>
-      <dl
-        aria-labelledby="{uid}-position {uid}-z"
-        class="border-t border-border py-2"
-      >
-        {@render positionReading('z')}
-      </dl>
+      {@render moveTo(['z'], t('printerDetailControls.jog.z.label'))}
     </section>
   </div>
 

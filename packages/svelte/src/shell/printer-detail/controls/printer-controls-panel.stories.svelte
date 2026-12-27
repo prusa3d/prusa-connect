@@ -333,6 +333,23 @@
   />
 </Story>
 
+<!-- Figures typed under the readings, one of them off the plate. -->
+<Story
+  name="Coordinates Typed"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByLabelText('X-axis'), '120.5');
+    await userEvent.type(canvas.getByLabelText('Z-axis'), '900');
+  }}
+>
+  <PrinterControlsPanel
+    device={withPlate('IDLE')}
+    telemetry={idle}
+    {commands}
+  />
+</Story>
+
 <!-- No number for X: X and Y are off, and the panel says why. -->
 <Story name="Coordinates With No Usable Position" asChild>
   <PrinterControlsPanel
