@@ -80,7 +80,13 @@ func TestTheLiveViewIsSignalledThroughTheCameraSession(t *testing.T) {
 
 	camera := dial(t, server)
 	camera.emit("1", "camera_authentication", auth(paired.Token))
-	_ = camera.read() // the ack
+
+	// The ack goes out before the server knows the session by the camera's name,
+	// so the test waits for what is sent after that: the configuration and two
+	// triggers, each a header and a payload.
+	for range 7 {
+		_ = camera.read()
+	}
 
 	type started struct {
 		session, offer string

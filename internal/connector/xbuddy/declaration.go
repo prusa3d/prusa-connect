@@ -8,8 +8,6 @@
 package xbuddy
 
 import (
-	"strconv"
-
 	"github.com/prusa3d/prusa-connect/sdk/connectorapi"
 	"github.com/prusa3d/prusa-connect/sdk/extension"
 )
@@ -97,17 +95,14 @@ func doc() extension.Doc {
 			{
 				Key:  "chunk_write_ceiling",
 				Type: extension.OptionInt,
-				// The number comes from the constant so that the published
-				// default and the code cannot drift apart.
-				Default: strconv.Itoa(defaultChunkWriteCeiling),
 				Summary: "How many bytes of the file one transfer chunk may carry, whatever chunk " +
-					"size the printer asks for. The default puts exactly 1024 bytes on the TLS " +
-					"connection per write - payload, the nine-byte transfer header and the " +
-					"four-byte WebSocket header - because Buddy firmware compiles mbedTLS with a " +
-					"1024-byte record buffer and drops the connection on anything longer. It " +
-					"never advertises that limit, so raise this only for a board known to read " +
-					"larger records, and only where nothing between host and printer re-frames " +
-					"the stream.",
+					"size the printer asks for. Absent or 0 chooses for each connection. A printer " +
+					"that connects without TLS and without a proxy gets 4083 bytes. One that " +
+					"connects with TLS or through a proxy gets 1011, which puts exactly 1024 bytes " +
+					"on the connection per write, because Buddy firmware compiles mbedTLS with a " +
+					"1024-byte record buffer and drops the connection on anything longer. Set 1011 " +
+					"where a proxy encrypts the connection to the printer and adds no forwarding " +
+					"header, such as a TCP proxy.",
 			},
 			{
 				Key:     "offline_grace",

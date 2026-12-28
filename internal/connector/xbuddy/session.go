@@ -102,10 +102,6 @@ type Session struct {
 	// product's is not, and this connector is where the leading slash is added.
 	storage string
 
-	// chunkCeiling bounds one transfer chunk's payload. See
-	// defaultChunkWriteCeiling for what the number is transcribed from.
-	chunkCeiling int
-
 	// sends is what this driver may put on the wire for itself, which is not
 	// what a caller may ask for. See Driver.sendable.
 	sends connectorapi.Set
@@ -383,7 +379,6 @@ type settings struct {
 	sends           connectorapi.Set
 	sdk             sdkFetch
 	storage         string
-	chunkCeiling    int
 	queueDepth      int
 	grace           time.Duration
 	live            Liveness
@@ -395,13 +390,6 @@ type settings struct {
 }
 
 func newSession(cfg settings) *Session {
-	ceiling := cfg.chunkCeiling
-	if ceiling < 1 {
-		// A session built with no ceiling still writes chunks the board in the
-		// field survives, because that is the case the number was measured for.
-		ceiling = defaultChunkWriteCeiling
-	}
-
 	deadline := cfg.commandDeadline
 	if deadline <= 0 {
 		// A session built with no deadline still bounds a command. A caller that
@@ -415,7 +403,6 @@ func newSession(cfg settings) *Session {
 		sends:           cfg.sends,
 		sdk:             cfg.sdk,
 		storage:         cfg.storage,
-		chunkCeiling:    ceiling,
 		live:            cfg.live.orShipping(),
 		commandDeadline: deadline,
 		startDeadline:   startDeadlineOf(cfg.startDeadline, deadline),

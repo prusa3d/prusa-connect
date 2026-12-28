@@ -246,7 +246,7 @@ func TestAReconnectionForgetsTheToolNumbering(t *testing.T) {
 			return
 		}
 
-		if session.attach(r.Context(), conn) {
+		if session.attach(r.Context(), conn, defaultChunkWriteCeiling) {
 			close(attached)
 		}
 	}))

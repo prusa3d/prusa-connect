@@ -337,7 +337,7 @@ func attached(t *testing.T, live Liveness, grace time.Duration) *harness {
 			return
 		}
 
-		if !session.attach(r.Context(), conn) {
+		if !session.attach(r.Context(), conn, defaultChunkWriteCeiling) {
 			_ = conn.Close()
 
 			return

@@ -711,6 +711,7 @@ func (r *rig) await(t *testing.T) *capability.Session {
 		r.spy = <-r.host.spies
 
 		r.awaitAdoption(t, uint64(len(r.sessions)))
+		r.awaitAttached(t)
 
 		return session
 	case <-r.ctx.Done():
@@ -741,6 +742,35 @@ func (r *rig) awaitAdoption(t *testing.T, want uint64) {
 			return
 		}
 	}
+}
+
+// awaitAttached waits until the newest session holds its connection.
+//
+// The driver hands the host a session before it puts the connection under it.
+// A print start goes only on a connection that is up, so a case that started
+// one straight after connect was refused with "the printer is not connected".
+//
+// It polls, as approve does, so the first wake-up of PresenceChanged is left
+// for the case.
+func (r *rig) awaitAttached(t *testing.T) {
+	t.Helper()
+
+	session, ok := r.spy.inner.(interface{ Connected() bool })
+	if !ok {
+		t.Fatal("the driver's session does not say whether it is connected")
+	}
+
+	const attempts = 500
+
+	for range attempts {
+		if session.Connected() {
+			return
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	t.Fatal("the session the host was handed never got its connection")
 }
 
 // stop ends everything the rig started, in the order that lets each goroutine

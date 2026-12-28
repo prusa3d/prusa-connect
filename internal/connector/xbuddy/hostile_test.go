@@ -783,7 +783,7 @@ func standHostileTimed(t *testing.T, log *slog.Logger, deadline, startDeadline t
 			return
 		}
 
-		if !session.attach(r.Context(), conn) {
+		if !session.attach(r.Context(), conn, defaultChunkWriteCeiling) {
 			_ = conn.Close()
 
 			return

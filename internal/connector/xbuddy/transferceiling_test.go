@@ -3,6 +3,7 @@ package xbuddy_test
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -113,58 +114,77 @@ func TestTheChunkCeilingBoundsEveryFrameTheDeviceReceives(t *testing.T) {
 // from the default, which would make this test agree with any default at all.
 const firmwareRecordCeiling = 1024
 
-// The default has to keep one write inside the record buffer the firmware
-// declares, and this is the check that fails when somebody raises it.
+// plainWrite is one chunk as a printer with no TLS receives it: four full TCP
+// segments at the TCP_MSS of 1024 in the firmware's include/buddy/lwipopts.h.
+const plainWrite = 4096
+
+// With no ceiling configured, what one write hands the connection depends on how
+// the printer reached this server.
 //
-// The measurement is the whole websocket message, header included, because that
-// is what one write hands the TLS connection and Go emits one record per write.
-// Bounding the file's own bytes is not enough: the ceiling names the payload,
-// and the nine-byte transfer header and the websocket header ride on top of it.
+// Where TLS is or may be on the way, one write has to stay inside the record
+// buffer the firmware declares, because Go emits one record per write. Nothing
+// here terminates TLS: the rig is a pipe and arrive marks the request, and the
+// size of the write is what is measured. Where there is none, the write is
+// exactly four segments.
 //
-// It takes the default rather than naming a number, so a change to the constant
-// is what this measures. Nothing here terminates TLS - the rig is a pipe - and
-// that is the point: the bug this guards against was found on a deployment that
-// does, and reproducing it needs only the size of the write, not the record.
-func TestTheDefaultCeilingKeepsOneWriteInsideTheFirmwaresRecordBuffer(t *testing.T) {
+// It takes the defaults rather than naming a ceiling, so a change to either
+// constant is what this measures.
+func TestTheDefaultWriteFitsTheWayThePrinterConnected(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		meter := &frameMeter{}
-		rig := startMeteredAtTheDefault(t, "MK4", meter)
-		defer rig.stop(t)
+	header := func(name, value string) func(*http.Request) {
+		return func(r *http.Request) { r.Header.Set(name, value) }
+	}
 
-		rig.connect(t)
+	cases := []struct {
+		name   string
+		arrive func(*http.Request)
+		want   int
+	}{
+		{name: "no TLS and no proxy", arrive: func(*http.Request) {}, want: plainWrite},
+		{
+			name:   "TLS on this server",
+			arrive: func(r *http.Request) { r.TLS = &tls.ConnectionState{} },
+			want:   firmwareRecordCeiling,
+		},
+		{name: "Forwarded", arrive: header("Forwarded", "for=192.0.2.1"), want: firmwareRecordCeiling},
+		{name: "Via", arrive: header("Via", "1.1 proxy"), want: firmwareRecordCeiling},
+		{name: "X-Forwarded-For", arrive: header("X-Forwarded-For", "192.0.2.1"), want: firmwareRecordCeiling},
+		{name: "X-Forwarded-Proto", arrive: header("X-Forwarded-Proto", "https"), want: firmwareRecordCeiling},
+		{name: "X-Real-Ip", arrive: header("X-Real-Ip", "192.0.2.1"), want: firmwareRecordCeiling},
+	}
 
-		data := sampleFile(40 << 10)
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
 
-		if err := uploadsOf(t, rig.spy.inner).Send(rig.ctx, connectorapi.Upload{
-			Path: "usb/default-ceiling.bgcode", Content: bytesContent{data: data},
-		}); err != nil {
-			t.Fatalf("send: %v", err)
-		}
+			synctest.Test(t, func(t *testing.T) {
+				meter := &frameMeter{}
+				rig := startMeteredAtTheDefault(t, "MK4", testCase.arrive, meter)
+				defer rig.stop(t)
 
-		landed, ok := rig.printer.LastTransfer()
-		if !ok || !landed.Finished || landed.Digest != digestOf(data) {
-			t.Fatalf("the transfer did not deliver the file: %+v", landed)
-		}
+				rig.connect(t)
 
-		frames, payload := meter.observed()
-		widest := meter.widestWrite()
+				data := sampleFile(40 << 10)
 
-		t.Logf("observed: %d binary frames, the largest carrying %d bytes of the file "+
-			"and handing %d bytes to the connection", frames, payload-transferHeaderLength, widest)
+				if err := uploadsOf(t, rig.spy.inner).Send(rig.ctx, connectorapi.Upload{
+					Path: "usb/default-ceiling.bgcode", Content: bytesContent{data: data},
+				}); err != nil {
+					t.Fatalf("send: %v", err)
+				}
 
-		if frames == 0 {
-			t.Fatal("no binary frame was observed, so nothing was measured")
-		}
+				landed, ok := rig.printer.LastTransfer()
+				if !ok || !landed.Finished || landed.Digest != digestOf(data) {
+					t.Fatalf("the transfer did not deliver the file: %+v", landed)
+				}
 
-		if widest > firmwareRecordCeiling {
-			t.Errorf("one write handed the connection %d bytes, and a Buddy board reads at most %d "+
-				"in a record. Raising chunk_write_ceiling breaks every transfer to a printer whose "+
-				"TLS this server terminates. See the constant's comment and earlier research.",
-				widest, firmwareRecordCeiling)
-		}
-	})
+				if widest := meter.widestWrite(); widest != testCase.want {
+					t.Errorf("one write handed the connection %d bytes, want %d. A Buddy board reads "+
+						"at most %d in a TLS record", widest, testCase.want, firmwareRecordCeiling)
+				}
+			})
+		})
+	}
 }
 
 // A ceiling the wire cannot carry is refused where the operator can still act on
@@ -679,10 +699,15 @@ func (s *frameScanner) takeFrame() bool {
 // takes its own default and the test measures that rather than a number it
 // chose. The simulated board is given room for far more than the default, so
 // what bounds the frames is the driver and not the harness.
-func startMeteredAtTheDefault(t *testing.T, model string, meter *frameMeter) *rig {
+//
+// arrive edits every request before the driver sees it, the way TLS or a proxy
+// on the way would have left it.
+func startMeteredAtTheDefault(
+	t *testing.T, model string, arrive func(*http.Request), meter *frameMeter,
+) *rig {
 	t.Helper()
 
-	return startMeteredWith(t, model, 0, maxChunkForATolerantBoard, meter)
+	return startMeteredWith(t, model, 0, maxChunkForATolerantBoard, arrive, meter)
 }
 
 // maxChunkForATolerantBoard is what the simulated board accepts where the test
@@ -699,12 +724,14 @@ const maxChunkForATolerantBoard = 1 << 20
 func startMetered(t *testing.T, model string, ceiling int, meter *frameMeter) *rig {
 	t.Helper()
 
-	return startMeteredWith(t, model, ceiling, ceiling+transferHeaderLength, meter)
+	return startMeteredWith(t, model, ceiling, ceiling+transferHeaderLength, func(*http.Request) {}, meter)
 }
 
 // startMeteredWith is the two above, with the driver's ceiling and the board's
 // tolerance named separately.
-func startMeteredWith(t *testing.T, model string, ceiling, boardChunk int, meter *frameMeter) *rig {
+func startMeteredWith(
+	t *testing.T, model string, ceiling, boardChunk int, arrive func(*http.Request), meter *frameMeter,
+) *rig {
 	t.Helper()
 
 	profiles, err := profile.Builtin()
@@ -732,7 +759,10 @@ func startMeteredWith(t *testing.T, model string, ceiling, boardChunk int, meter
 
 	listener := newPipeListener()
 	server := &http.Server{
-		Handler:           handler,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			arrive(r)
+			handler.ServeHTTP(w, r)
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

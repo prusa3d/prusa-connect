@@ -65,6 +65,9 @@ func (l Liveness) orShipping() Liveness {
 // link is one websocket connection under a session.
 type link struct {
 	conn *websocket.Conn
+	// chunkCeiling bounds one transfer chunk's payload on this connection. See
+	// Driver.ceilingFor.
+	chunkCeiling int
 	// gone is closed once this connection is finished, so a command waiting for
 	// an answer on it stops waiting.
 	gone chan struct{}
@@ -162,8 +165,11 @@ func (s *Session) waitLink() (*link, bool) {
 
 // attach adopts a freshly upgraded connection and starts reading it. It reports
 // false when the session has already closed, and the caller hangs up.
-func (s *Session) attach(ctx context.Context, conn *websocket.Conn) bool {
-	current := &link{conn: conn, gone: make(chan struct{}), stateIn: make(chan struct{})}
+func (s *Session) attach(ctx context.Context, conn *websocket.Conn, chunkCeiling int) bool {
+	current := &link{
+		conn: conn, chunkCeiling: chunkCeiling,
+		gone: make(chan struct{}), stateIn: make(chan struct{}),
+	}
 
 	// Nothing here allocates in proportion to what a printer sends. The largest
 	// legitimate frame is an INFO event listing storage devices, which is

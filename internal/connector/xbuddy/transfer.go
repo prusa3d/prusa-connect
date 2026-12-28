@@ -56,8 +56,9 @@ const (
 	// arrives from firmware this build does not control.
 	maxChunkBytes = 1 << 20
 
-	// defaultChunkWriteCeiling bounds one chunk frame's payload, whatever chunk
-	// size the device asked for, for a host that names no ceiling of its own.
+	// defaultChunkWriteCeiling bounds one chunk frame's payload on a connection
+	// that is or may be encrypted, whatever chunk size the device asked for, for
+	// a host that names no ceiling of its own.
 	//
 	// 1011 puts exactly 1024 bytes on the TLS connection per write, once the
 	// nine-byte T header and the four-byte WebSocket header are counted, and Go
@@ -69,6 +70,16 @@ const (
 	// turned out to be, and why the bench that raised this to 4096 never saw
 	// the problem. transferceiling_test.go fails if the write grows past 1024.
 	defaultChunkWriteCeiling = 1011
+
+	// plainChunkWriteCeiling is the same bound on a connection the printer made
+	// with no TLS and no proxy between. There is no record buffer to fit there.
+	//
+	// The firmware takes one message in each pass of its Connect loop, so fewer
+	// messages are fewer passes for the same file. The printer asks for 4096,
+	// and 4083 with the two headers is 4096 bytes on the wire: four full TCP
+	// segments at the 1024 the firmware sets as TCP_MSS. A payload of 4096 would
+	// add a fifth segment of 13 bytes to every message.
+	plainChunkWriteCeiling = 4083
 
 	// stopTransferBudget bounds telling the device to abandon a transfer nobody
 	// is waiting for. It is generous because the command queues for a printer
@@ -800,7 +811,7 @@ func (s *Session) streamBlock(
 		default:
 		}
 
-		room := min(int64(len(buffer)-header), remaining, int64(s.chunkCeiling))
+		room := min(int64(len(buffer)-header), remaining, int64(current.chunkCeiling))
 
 		read, readErr := reader.Read(buffer[header : header+int(room)])
 		if read > 0 {

@@ -158,9 +158,8 @@ type Config struct {
 	// connected or away.
 	QueueDepth int `json:"queue_depth,omitempty"`
 	// ChunkWriteCeiling is how many bytes of the file one transfer chunk may
-	// carry, whatever chunk size the printer asks for. Zero or absent takes
-	// defaultChunkWriteCeiling, which is the largest size a board in the field
-	// was observed to survive.
+	// carry, whatever chunk size the printer asks for. Zero or absent chooses
+	// for each connection. See Driver.ceilingFor.
 	ChunkWriteCeiling int `json:"chunk_write_ceiling,omitempty"`
 	// OfflineGrace closes a session whose printer has been away that long, as
 	// time.ParseDuration reads it. Empty or zero means a session outlives any
@@ -331,17 +330,13 @@ func checkAutoRegister(mode Mode, asked *bool) error {
 	return nil
 }
 
-// parseChunkCeiling reads the chunk ceiling. Zero or absent takes the measured
-// default, and a value the wire cannot carry is refused here rather than
+// parseChunkCeiling reads the chunk ceiling. Zero or absent is zero, which
+// chooses for each connection, and a value the wire cannot carry is refused here rather than
 // clamped: an operator who wrote a megabyte asked for something this connector
 // will not do to a board.
 func parseChunkCeiling(value int) (int, error) {
-	if value == 0 {
-		return defaultChunkWriteCeiling, nil
-	}
-
-	if value < 1 || value > maxChunkBytes {
-		return 0, fmt.Errorf("%w: chunk_write_ceiling is %d, expected between 1 and %d",
+	if value < 0 || value > maxChunkBytes {
+		return 0, fmt.Errorf("%w: chunk_write_ceiling is %d, expected between 0 and %d",
 			ErrInvalidConfig, value, maxChunkBytes)
 	}
 
@@ -357,9 +352,9 @@ func WithLiveness(live Liveness) Option {
 	return func(d *Driver) { d.live = live.orShipping() }
 }
 
-// WithChunkWriteCeiling bounds one transfer chunk's payload. Zero takes
-// defaultChunkWriteCeiling, and so does a negative number, because a session
-// that wrote no bytes per chunk would serve no file at all.
+// WithChunkWriteCeiling bounds one transfer chunk's payload. Zero chooses for
+// each connection, and so does a negative number, because a session that wrote
+// no bytes per chunk would serve no file at all. See Driver.ceilingFor.
 func WithChunkWriteCeiling(ceiling int) Option {
 	return func(d *Driver) { d.chunkCeiling = ceiling }
 }
@@ -808,7 +803,6 @@ func (d *Driver) join(
 			idle: d.downloadIdle,
 		},
 		storage:         d.storage,
-		chunkCeiling:    d.chunkCeiling,
 		queueDepth:      d.queueDepth,
 		grace:           d.grace,
 		live:            d.live,
@@ -842,9 +836,40 @@ func (d *Driver) join(
 		return
 	}
 
-	if !session.attach(r.Context(), conn) {
+	if !session.attach(r.Context(), conn, d.ceilingFor(r)) {
 		_ = conn.Close()
 	}
+}
+
+// ceilingFor is how many bytes of a file one chunk may carry on the connection
+// this request opens.
+//
+// A configured ceiling wins. Without one, a connection with TLS gets the size
+// that fits the firmware's record buffer. So does one that came through a
+// proxy, because the proxy may encrypt the way to the printer and copy each
+// write into a record of its own. A proxy that forwards bytes and adds no
+// header is not visible here, and chunk_write_ceiling is the setting for it.
+func (d *Driver) ceilingFor(r *http.Request) int {
+	if d.chunkCeiling > 0 {
+		return d.chunkCeiling
+	}
+
+	if r.TLS != nil || proxied(r.Header) {
+		return defaultChunkWriteCeiling
+	}
+
+	return plainChunkWriteCeiling
+}
+
+// proxied reports whether a header says a proxy passed this request on.
+func proxied(header http.Header) bool {
+	for _, name := range []string{"Forwarded", "Via", "X-Forwarded-For", "X-Forwarded-Proto", "X-Real-Ip"} {
+		if header.Get(name) != "" {
+			return true
+		}
+	}
+
+	return false
 }
 
 // reattach puts a new connection under the session a printer already has, which
@@ -855,7 +880,7 @@ func (d *Driver) reattach(w http.ResponseWriter, r *http.Request, session *Sessi
 		return
 	}
 
-	if !session.attach(r.Context(), conn) {
+	if !session.attach(r.Context(), conn, d.ceilingFor(r)) {
 		_ = conn.Close()
 	}
 }

@@ -126,7 +126,7 @@ func measureFleet(b *testing.B) {
 			sessions = append(sessions, session)
 			mu.Unlock()
 
-			if !session.attach(r.Context(), conn) {
+			if !session.attach(r.Context(), conn, defaultChunkWriteCeiling) {
 				_ = conn.Close()
 			}
 		}),

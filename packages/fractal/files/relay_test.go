@@ -110,7 +110,8 @@ func TestRelay(t *testing.T) {
 		"a redirect is not followed":  {steps: []http.HandlerFunc{status(http.StatusFound, http.Header{"Location": {target}})}, want: failure(http.StatusBadGateway, "Retry-After", "seconds"), asked: once(nil, "")},
 		"a 206 with no Content-Range": {steps: []http.HandlerFunc{status(http.StatusPartialContent, nil)}, want: failure(http.StatusBadGateway, "Retry-After", "seconds"), asked: once(nil, "")},
 		"a slow parent is 502": {
-			timeout: 300 * time.Millisecond,
+			// It bounds the handshake too, which must end before the wait under test.
+			timeout: 3 * time.Second,
 			steps: []http.HandlerFunc{func(w http.ResponseWriter, r *http.Request) {
 				select {
 				case <-r.Context().Done():

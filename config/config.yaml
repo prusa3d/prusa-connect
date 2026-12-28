@@ -103,10 +103,11 @@ core:
   #       # How many commands may wait for one printer.
   #       queue_depth: 32
   #       # How many bytes of the file one transfer chunk may carry, whatever
-  #       # chunk size the printer asks for. The default puts exactly 1024
-  #       # bytes on the connection per write, which is the largest TLS record
-  #       # Buddy firmware will read.
-  #       chunk_write_ceiling: 1011
+  #       # chunk size the printer asks for. 0 chooses for each connection:
+  #       # 4083 without TLS and without a proxy, and 1011 otherwise, which is
+  #       # the largest that fits a TLS record Buddy firmware will read. Set
+  #       # 1011 behind a TCP proxy that encrypts the connection.
+  #       chunk_write_ceiling: 0
   #       # How long a printer may be away before its session is closed, where
   #       # 0s lets a session outlive any absence.
   #       offline_grace: 0s
