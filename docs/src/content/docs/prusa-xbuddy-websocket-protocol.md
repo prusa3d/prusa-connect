@@ -283,6 +283,8 @@ The printer does **not** send binary protocol frames to the server in this appli
 
 The body after the 9-byte prefix is UTF-8 JSON.
 
+The firmware decodes the escapes `\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t` and `\u0000` in a string. It keeps the backslash of any other escape, such as `\u0026`. In a path it reads that backslash as a folder separator. So the server writes a character such as `&` as it is.
+
 Example:
 
 ```text

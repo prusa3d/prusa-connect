@@ -257,6 +257,39 @@ func TestKwargsTakeTheirTypeFromTheDescriptor(t *testing.T) {
 	}
 }
 
+// When the server sends base\u0026cap.bgcode, the printer looks for
+// u0026cap.bgcode in a folder named base.
+func TestAFileNameWithAnAmpersandReachesThePrinter(t *testing.T) {
+	t.Parallel()
+
+	const (
+		path = `/usb/base&cap <1> "x" příruba.bgcode`
+		want = `"path":"/usb/base&cap <1> \"x\" příruba.bgcode"`
+	)
+
+	for _, key := range []connectorapi.Capability{
+		VerbStartPrint, VerbStartInlineDownload, VerbStartConnectDownload,
+		VerbSendFileInfo, VerbCreateFolder, VerbDeleteFile, VerbDeleteFolder,
+	} {
+		t.Run(key.String(), func(t *testing.T) {
+			t.Parallel()
+
+			form := wireTable[key]
+
+			frame, err := encodeCommand(1, form, arguments{
+				verb: key, declared: form.args, values: map[string]string{"path": path},
+			}, 0)
+			if err != nil {
+				t.Fatalf("encode %s: %v", key, err)
+			}
+
+			if !strings.Contains(string(frame), want) {
+				t.Errorf("the frame is %s, want it to hold %s", frame, want)
+			}
+		})
+	}
+}
+
 func TestAPathReachesTheFirmwareNamespace(t *testing.T) {
 	t.Parallel()
 
