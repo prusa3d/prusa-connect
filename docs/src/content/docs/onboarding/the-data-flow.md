@@ -260,7 +260,7 @@ meaning on the wire that nothing produces.
      |    was asked on, so a failed write refuses it with SESSION_ENDED
      v
  [7] encodeFrame
-                                          internal/connector/xbuddy/wire.go:53
+                                          internal/connector/xbuddy/wire.go:54
      |    nine bytes of header: one type letter and eight hex digits of a
      |    uint32 id, then the payload
      |      J<id><json>    a high-level command

@@ -1,6 +1,7 @@
 package xbuddy
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,12 +66,27 @@ func encodeJSONCommand(name string, kwargs map[string]json.RawMessage) ([]byte, 
 		Kwargs  map[string]json.RawMessage `json:"kwargs,omitempty"`
 	}{Command: name, Kwargs: kwargs}
 
-	encoded, err := json.Marshal(body)
+	encoded, err := marshalForPrinter(body)
 	if err != nil {
 		return nil, fmt.Errorf("encode the %s payload: %w", name, err)
 	}
 
 	return encoded, nil
+}
+
+// marshalForPrinter is json.Marshal with HTML escaping off. The firmware does
+// not decode \u0026 and reads its backslash as a folder separator.
+func marshalForPrinter(value any) ([]byte, error) {
+	var out bytes.Buffer
+
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+
+	if err := encoder.Encode(value); err != nil {
+		return nil, fmt.Errorf("encode as JSON: %w", err)
+	}
+
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
 }
 
 // inboundKind is what an inbound text frame turned out to be. The printer tags

@@ -115,7 +115,7 @@ func (a arguments) encode(name, raw string) (json.RawMessage, error) {
 func encodeArgument(kind connectorapi.Kind, raw string) (json.RawMessage, error) {
 	switch kind {
 	case connectorapi.KindString:
-		encoded, err := json.Marshal(raw)
+		encoded, err := marshalForPrinter(raw)
 		if err != nil {
 			return nil, fmt.Errorf("encode as text: %w", err)
 		}
