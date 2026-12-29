@@ -55,7 +55,11 @@ func (d *devices) List(
 		return httpapi.DevicePage{}, fmt.Errorf("read the caller's principal: %w", err)
 	}
 
-	filter, err := newDeviceFilter(query, d.models)
+	d.mu.Lock()
+	models := d.models
+	d.mu.Unlock()
+
+	filter, err := newDeviceFilter(query, models)
 	if err != nil {
 		return httpapi.DevicePage{}, err
 	}

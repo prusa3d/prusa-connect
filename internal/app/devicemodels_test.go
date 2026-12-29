@@ -45,7 +45,7 @@ func TestADeclaredModelTakesItsDialectsName(t *testing.T) {
 
 	registration := declaringModels(t, "bench", benchOne("Bench_One"))
 
-	catalogue, err := placeModels(t.Context(), slog.New(slog.DiscardHandler), registration)
+	catalogue, err := placeModels(t.Context(), slog.New(slog.DiscardHandler), nil, registration)
 	require.NoError(t, err)
 
 	require.Contains(t, catalogue.Docs(), profile.ModelDoc{
@@ -71,7 +71,7 @@ func TestTwoDriversClaimingOneMachineAreRefusedAndTheStartGoesOn(t *testing.T) {
 	bench := declaringModels(t, "bench", benchOne("Bench_One"))
 	other := declaringModels(t, "other-bench", benchOne("bench one"))
 
-	catalogue, err := placeModels(t.Context(), slog.New(slog.NewTextHandler(&said, nil)), bench, other)
+	catalogue, err := placeModels(t.Context(), slog.New(slog.NewTextHandler(&said, nil)), nil, bench, other)
 	require.NoError(t, err, "a collision refused the start")
 
 	for _, doc := range catalogue.Docs() {
@@ -99,7 +99,7 @@ func TestADriverClaimingAPrusaMachineIsRefusedAndTheStartGoesOn(t *testing.T) {
 
 	bench := declaringModels(t, "bench", benchOne("MK4S"))
 
-	catalogue, err := placeModels(t.Context(), slog.New(slog.NewTextHandler(&said, nil)), bench)
+	catalogue, err := placeModels(t.Context(), slog.New(slog.NewTextHandler(&said, nil)), nil, bench)
 	require.NoError(t, err, "a collision refused the start")
 	require.Equal(t, profile.ModelDocs(), catalogue.Docs())
 

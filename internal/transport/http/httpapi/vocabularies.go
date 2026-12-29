@@ -70,14 +70,12 @@ const undeclaredVersion = ""
 // /api/v1/health already tells an unauthenticated caller by publishing the
 // version.
 //
-// The device models are build-wide too, though not all of their bytes are on
-// the documentation site. A driver composed into the build adds its own rows,
-// and a driver enters a binary only when it is built, so two deployments of
-// one build still answer the same.
+// Device models and artwork also include public declarations from enabled
+// driver modules at start (ADR-20261229-zjm). A caller can learn which driver
+// types contributed models, but no instance name or setting.
 //
-// A per-install vocabulary does not take it, because none of that reasoning
-// holds for a set an operator's own install filled in. The device states are
-// the one such set. They take an identity in vocabularydevicestates.go, and
+// Device states include values an operator supplies. They take an identity
+// in vocabularydevicestates.go, and
 // perInstallVocabularies in vocabularies_test.go is the list the gate checks
 // in both directions.
 var vocabularySecurity = noSecurity

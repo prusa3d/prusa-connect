@@ -85,7 +85,7 @@ func (m moduleDrivers) lookup(name string) (dialledConnector, bool) {
 
 		recorded := declared.Spec.Module.Driver
 
-		baseline, unread := driverOf(recorded.Dialect, recorded.Baseline)
+		block, unread := driverOf(recorded.Dialect, recorded.Baseline)
 		if unread != nil {
 			m.log.Warn("a driver module's recorded driver block does not read, so nothing dials through it",
 				"resource", instance.String(), "error", unread.Error())
@@ -94,6 +94,7 @@ func (m moduleDrivers) lookup(name string) (dialledConnector, bool) {
 		}
 
 		connector := connectorapi.Ref(name)
+		baseline := block.baseline
 
 		// A module driver ships no profile registry, so its whole baseline
 		// applies (ADR-20261123-sat rule 13).
@@ -145,39 +146,41 @@ func (d *devices) printingOn(instance ref.Ref) []string {
 // dial with.
 var errBadDriverBlock = errors.New("the driver block of the module is not usable")
 
-// driverOf decodes and checks a driver module's driver block, and returns its
-// baseline: a dialect that
-// an endpoint dials at an address, and a baseline with at least one verb
-// (ADR-20261123-sat rules 3 and 4). The install refuses a block it fails, and
-// the dial lookup reads the same block.
-func driverOf(rawDialect, rawBaseline json.RawMessage) (connectorapi.Set, error) {
+type driverBlock struct {
+	dialect  connectorapi.Dialect
+	baseline connectorapi.Set
+}
+
+// driverOf checks the same declaration at install, at catalogue creation and
+// when an endpoint dials the module (ADR-20261123-sat rules 3 and 4).
+func driverOf(rawDialect, rawBaseline json.RawMessage) (driverBlock, error) {
 	var (
 		dialect  connectorapi.Dialect
 		baseline connectorapi.Set
 	)
 
 	if err := strictJSON(rawDialect, &dialect); err != nil {
-		return nil, fmt.Errorf("%w: driver.dialect: %w", errBadDriverBlock, err)
+		return driverBlock{}, fmt.Errorf("%w: driver.dialect: %w", errBadDriverBlock, err)
 	}
 
 	if err := strictJSON(rawBaseline, &baseline); err != nil {
-		return nil, fmt.Errorf("%w: driver.baseline: %w", errBadDriverBlock, err)
+		return driverBlock{}, fmt.Errorf("%w: driver.baseline: %w", errBadDriverBlock, err)
 	}
 
 	if err := connectorapi.ValidateDialect(dialect); err != nil {
-		return nil, fmt.Errorf("%w: driver.dialect: %w", errBadDriverBlock, err)
+		return driverBlock{}, fmt.Errorf("%w: driver.dialect: %w", errBadDriverBlock, err)
 	}
 
 	if dialect.Needs != connectorapi.NeedsAddress {
-		return nil, fmt.Errorf("%w: driver.dialect.needs is %q, and the host dials a module "+
+		return driverBlock{}, fmt.Errorf("%w: driver.dialect.needs is %q, and the host dials a module "+
 			"driver at an address", errBadDriverBlock, dialect.Needs)
 	}
 
 	if len(baseline.Verbs()) == 0 {
-		return nil, fmt.Errorf("%w: driver.baseline declares no verb", errBadDriverBlock)
+		return driverBlock{}, fmt.Errorf("%w: driver.baseline declares no verb", errBadDriverBlock)
 	}
 
-	return baseline, nil
+	return driverBlock{dialect: dialect, baseline: baseline}, nil
 }
 
 // strictJSON decodes raw into out and refuses a key out does not have.

@@ -268,13 +268,6 @@ func serveOver(
 ) error {
 	graph, driverKinds := host.graph, host.kinds
 
-	// The device models the drivers declared are placed first, so a refused
-	// one is logged at the top of the start and not among the connectors.
-	models, err := declaredModels(ctx, logger)
-	if err != nil {
-		return err
-	}
-
 	store, err := resource.New(resource.Config{
 		Paths:     resource.Paths{File: opts.ConfigPath, Overlay: core.Overlay},
 		Plane:     supervision.host,
@@ -311,7 +304,6 @@ func serveOver(
 	previews := newPreviewCache(core.PreviewCacheBytes - analysisBytes)
 	fleet.previews = previews
 	fleet.listings = newListingCache(core.DeviceListingCacheBytes)
-	fleet.models = models
 
 	fleet.prefetchThumbnails = *core.DeviceThumbnailPrefetch
 
@@ -505,6 +497,10 @@ func serveOver(
 	fleet.openOwner = openOwnerOf(core, mode)
 
 	if err = reconcileDeclared(ctx, logger, core, store, cameraBook, opts.ConfigPath); err != nil {
+		return err
+	}
+
+	if err = fleet.loadModels(ctx, logger, store); err != nil {
 		return err
 	}
 
@@ -772,7 +768,7 @@ func serveOver(
 		// A module's settings pane writes through it.
 		ModuleState:        supervision.records.settingsStore(),
 		MaxStateValueBytes: int64(core.ModuleSettingsBytes),
-		DeviceModels:       models,
+		DeviceModels:       fleet.models,
 	})
 	if err != nil {
 		return fmt.Errorf("build the API surface: %w", err)

@@ -243,7 +243,7 @@ connectorapi.Register(Type, doc(), New, connectorapi.Dialect{
 - `ToolChanger: true` makes a page draw a row per tool. It adds no command. A per-tool target is an argument the driver declares in `Baseline()`.
 - `Artwork` is a drawing of the machine, in SVG, PNG or WebP, up to `connectorapi.MaxArtworkBytes`. Embed the file with `go:embed`, so it ships with the driver. The web app shows it for a model it has no drawing of its own for.
 - The host serves the rows and their drawings to any caller before sign-in, so declare nothing that belongs to one deployment.
-- The rows appear in a build that carries the driver, and in no published reference, so a driver can name a machine the project does not.
+- A driver module declares its models in `driver.dialect.models` in `module.yaml`. Set `artwork.media_type` to the image type and `artwork.bytes` to the base64-encoded file. Restart the server to refresh the models and artwork from enabled modules.
 
 `dialect()` in `examples/adapters/moonraker/moonraker.go` declares the Klipper row and its drawing this way. `assertKlipperRowIsDeclared` in `test/compose/modules_test.go` is the test the fourth point describes: it reads `refused`, then the row and the drawing, out of a composed server.
 
