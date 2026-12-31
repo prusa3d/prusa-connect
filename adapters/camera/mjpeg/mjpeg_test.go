@@ -471,6 +471,75 @@ func TestTheStreamIsReframedWithTheContractBoundary(t *testing.T) {
 	require.NotContains(t, body, "devicewall", "the device's own boundary reached the host")
 }
 
+// TestAStreamIsReadWithTheBoundaryTheDeviceSends covers cameras that declare the
+// whole delimiter line, dashes included, as the boundary. The cases beside it
+// hold the driver to a correct device whose boundary starts with dashes too.
+func TestAStreamIsReadWithTheBoundaryTheDeviceSends(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		declared  string
+		leading   string
+		delimiter string
+		plays     bool
+	}{
+		{name: "a plain boundary", declared: "frame", delimiter: "--frame", plays: true},
+		{name: "the delimiter declared as the boundary", declared: "--frame", delimiter: "--frame", plays: true},
+		{name: "the same, quoted", declared: `"--frame"`, delimiter: "--frame", plays: true},
+		{
+			name: "the same, after an empty line", declared: "--frame", leading: "\r\n",
+			delimiter: "--frame", plays: true,
+		},
+		{name: "a correct boundary that starts with dashes", declared: "--frame", delimiter: "----frame", plays: true},
+		{name: "a boundary of dashes only", declared: "--", delimiter: "----", plays: true},
+		{name: "a longer delimiter that is not the boundary", declared: "--frame", delimiter: "--frame2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary="+tc.declared)
+				_, _ = io.WriteString(w, tc.leading)
+
+				for i := range 3 {
+					frame := jpegFrame(byte(i))
+					_, _ = fmt.Fprintf(w, "%s\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n%s\r\n",
+						tc.delimiter, len(frame), frame)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			camera, err := mjpeg.New(cameraapi.ProviderSpec{
+				Config: map[string]any{"stream_url": server.URL},
+			})
+			require.NoError(t, err)
+
+			t.Cleanup(func() { _ = camera.Close() })
+
+			stream, err := camera.Open(t.Context(), cameraapi.FormatMJPEG)
+			require.NoError(t, err)
+
+			defer func() { _ = stream.Body.Close() }()
+
+			// The device hangs up after its last frame, so the read ends in an
+			// error or in EOF and only the frames before it matter.
+			body, _ := io.ReadAll(stream.Body)
+
+			want := 0
+			if tc.plays {
+				want = 2
+			}
+
+			require.GreaterOrEqual(t, bytes.Count(body, []byte("--"+cameraapi.MJPEGBoundary)), want)
+
+			if !tc.plays {
+				require.Empty(t, body)
+			}
+		})
+	}
+}
+
 // TestAnUndeclaredFormatIsUnsupported is an earlier design decision on this driver. Nothing is
 // converted, and a format the camera does not emit is reported as unsupported.
 func TestAnUndeclaredFormatIsUnsupported(t *testing.T) {
