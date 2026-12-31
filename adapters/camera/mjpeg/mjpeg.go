@@ -43,6 +43,10 @@ const (
 	// streamIdleTimeout is the transport's idle connection timeout.
 	streamIdleTimeout = 60 * time.Second
 
+	// maxLeadingLineBytes bounds the empty lines looked past before the first
+	// delimiter of a stream.
+	maxLeadingLineBytes = 8
+
 	// emittableFormats is how many formats this driver can declare: a still
 	// image and a stream.
 	emittableFormats = 2
@@ -389,7 +393,11 @@ func (c *Camera) request(ctx context.Context, endpoint string) (*http.Request, e
 // relay is one viewer's stream. It reads multipart parts from the device and
 // writes them back with the boundary cameraapi fixes. It reuses one frame buffer.
 type relay struct {
-	source io.ReadCloser
+	source   io.ReadCloser
+	buffered *bufio.Reader
+	boundary string
+	// parts is nil until the first Read, because choosing the boundary reads
+	// from the device.
 	parts  *multipart.Reader
 	cancel context.CancelFunc
 	limit  int64
@@ -403,10 +411,11 @@ type relay struct {
 
 func newRelay(source io.ReadCloser, boundary string, limit int64, cancel context.CancelFunc) *relay {
 	return &relay{
-		source: source,
-		parts:  multipart.NewReader(bufio.NewReader(source), boundary),
-		cancel: cancel,
-		limit:  limit,
+		source:   source,
+		buffered: bufio.NewReader(source),
+		boundary: boundary,
+		cancel:   cancel,
+		limit:    limit,
 	}
 }
 
@@ -426,6 +435,10 @@ func (r *relay) Read(p []byte) (int, error) {
 
 // next reads one part from the device and renders it as one frame.
 func (r *relay) next() error {
+	if r.parts == nil {
+		r.parts = multipart.NewReader(r.buffered, sentBoundary(r.buffered, r.boundary))
+	}
+
 	part, err := r.parts.NextPart()
 	if err != nil {
 		if errors.Is(err, io.EOF) {
@@ -582,6 +595,53 @@ func boundaryOf(contentType string) (string, error) {
 	}
 
 	return boundary, nil
+}
+
+// sentBoundary returns the boundary the device separates its frames with.
+//
+// A delimiter line is two dashes and then the boundary. Some cameras declare
+// the whole line as the boundary: they send boundary=--frame and separate the
+// frames with --frame. Browsers play that, and multipart.Reader finds no part in
+// it. A declared boundary may also start with two dashes and be correct, so the
+// first line of the body decides. Nothing is consumed from the reader, and an
+// error here is left for the read that follows.
+func sentBoundary(body *bufio.Reader, declared string) string {
+	bare, dashed := strings.CutPrefix(declared, "--")
+	if !dashed || bare == "" {
+		return declared
+	}
+
+	// A device may send an empty line before the first delimiter.
+	start := 0
+	for start < maxLeadingLineBytes {
+		head, err := body.Peek(start + 1)
+		if err != nil {
+			return declared
+		}
+
+		if head[start] != '\r' && head[start] != '\n' {
+			break
+		}
+
+		start++
+	}
+
+	// One byte past the declared value tells --frame from --frame2.
+	head, err := body.Peek(start + len(declared) + 1)
+	if err != nil {
+		return declared
+	}
+
+	line := head[start:]
+	if string(line[:len(declared)]) != declared {
+		return declared
+	}
+
+	if end := line[len(declared)]; end != '\r' && end != '\n' {
+		return declared
+	}
+
+	return bare
 }
 
 // readBounded reads at most limit bytes and rejects a longer body. It reads one
