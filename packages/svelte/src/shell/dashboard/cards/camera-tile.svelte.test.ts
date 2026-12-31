@@ -29,6 +29,9 @@ const contextFor = (
       stillIsEmpty,
       streamUrl: () => picturesOf(camera).live ?? '',
       watch: () => Promise.resolve(''),
+      socket: () => {
+        throw new Error('no live socket in a fixture');
+      },
     }),
   };
 };
@@ -49,7 +52,6 @@ it('keeps playback when the dashboard camera opens and closes its workspace', as
   expect(stageBox.width).toBeGreaterThan(0);
   expect(stageBox.bottom).toBeLessThanOrEqual(panelBox.bottom + 1);
   expect(stageBox.right).toBeLessThanOrEqual(panelBox.right + 1);
-  await page.getByRole('button', { name: 'Play bed-cam live' }).click();
   await page.getByRole('button', { name: 'Full screen', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: camera.name, exact: true });
   await expect
@@ -63,6 +65,30 @@ it('keeps playback when the dashboard camera opens and closes its workspace', as
   await expect
     .element(page.getByRole('button', { name: 'Full screen', exact: true }))
     .toHaveFocus();
+});
+
+// ADR-20261119-pxn rule 2. The workspace mounts the picture again, and the
+// stop has to outlast that.
+it('keeps a stopped dashboard camera stopped when its workspace opens', async () => {
+  await render(TileStory, {
+    props: {
+      context: contextFor(),
+      tile: CameraTile,
+      type: 'camera',
+      config: { camera: camera.name },
+    },
+  });
+  await page.getByRole('button', { name: 'Stop bed-cam' }).click();
+  await page.getByRole('button', { name: 'Full screen', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: camera.name, exact: true });
+  await expect
+    .element(dialog.getByRole('button', { name: 'Play bed-cam live' }))
+    .toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole('button', { name: 'Play bed-cam live' }))
+    .toBeVisible();
 });
 
 it('shows the shared problem indicator for an offline dashboard camera', async () => {
@@ -84,8 +110,18 @@ it('shows the shared problem indicator for an offline dashboard camera', async (
 // the server says so with 204. An img reads that as a failed load, but it is
 // not a fault of the camera.
 const STILL = '/no-still-for-this-camera.jpg';
-const drawWithStill = (stillIsEmpty: () => Promise<boolean>) =>
-  render(TileStory, {
+// The still is what these look at, so the tab is hidden and no live view
+// starts over it (ADR-20261119-pxn).
+const drawWithStill = (stillIsEmpty: () => Promise<boolean>) => {
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    get: () => 'hidden',
+  });
+  onTestFinished(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  return render(TileStory, {
     props: {
       context: contextFor(true, STILL, stillIsEmpty),
       tile: CameraTile,
@@ -93,6 +129,7 @@ const drawWithStill = (stillIsEmpty: () => Promise<boolean>) =>
       config: { camera: camera.name },
     },
   });
+};
 
 it('raises no problem for a still the camera has none of yet', async () => {
   let asked = 0;
@@ -190,7 +227,6 @@ it('anchors the bottom controls inside a wide, short dashboard camera', async ()
       dock.closest('.dashboard-camera-viewport')?.scrollHeight,
     ).toBeLessThanOrEqual(Math.ceil(bounds.height));
   }
-  await page.getByRole('button', { name: 'Play bed-cam live' }).click();
   await expect
     .element(page.getByRole('button', { name: 'Stop bed-cam' }))
     .toBeVisible();

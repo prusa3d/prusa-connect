@@ -1965,6 +1965,7 @@
   "printerDetailCameras.empty.note": "Tato tiskárna zatím nemá kameru.",
   "printerDetailCameras.live": "Živě",
   "printerDetailCameras.liveFailed": "Kamera nezačala vysílat. Zkus to znovu tlačítkem přehrát.",
+  "printerDetailCameras.liveNeedsHttps": "Kamera nezačala vysílat. Přes HTTPS ji stránka zkusí přehrát i jinak.",
   "printerDetailCameras.loading": "Načítání kamer",
   "printerDetailCameras.noPicture": "Tato kamera zatím neposlala žádný snímek.",
   "printerDetailCameras.none": "Tato kamera nenabízí žádný obraz, který by tato stránka uměla zobrazit.",

@@ -1,22 +1,36 @@
 <!--
-  One camera's picture: its still frame and, once a person presses play, its
-  live view over it. Play sits in the middle of the picture while the camera
+  One camera's picture: its still frame and, while it plays, its live view
+  over it. Play sits in the middle of the picture while the camera
   can stream, and stop in a corner while it does. The Cameras tab, the
   printer's Now tab, the dashboard's camera tile and the printer list's camera
   view all draw a camera this way.
+
+  An H.264 live view tries WebRTC first and falls back to the live socket
+  when WebRTC does not connect or draws no picture. Once one view in the
+  browser tab could not connect, every other one goes to the socket first. A view that stops because it is
+  not seen holds its connection for a while (live-sessions.ts).
+
+  With autoplay the live view also starts while the picture is seen and stops
+  while it is not (ADR-20261119-pxn). A stop the person pressed, or a view
+  that did not start, holds it until they press play.
 -->
 <script lang="ts">
   import PlayIcon from '@lucide/svelte/icons/play';
   import SquareIcon from '@lucide/svelte/icons/square';
-  import type { Snippet } from 'svelte';
+  import { type Snippet, tick } from 'svelte';
 
   import type { Camera } from '../../data';
   import { t } from '../../i18n';
   import { AspectRatio, Button } from '../../primitives';
-  import type { CameraPictures, CameraWatch } from './types';
+  import { carriageFirst, rememberUnreachable } from './carriage';
+  import { lastFrame } from './last-frames';
+  import { hangUp } from './live-sessions';
+  import SocketView from './socket-view.svelte';
+  import type { CameraPictures, CameraSocket, CameraWatch } from './types';
   import WebrtcView from './webrtc-view.svelte';
   import { cameraTools } from './camera-tools.svelte';
   import { turnClasses } from './turn';
+  import { whileSeen } from './while-seen';
   const tools = cameraTools();
 
   let {
@@ -24,8 +38,11 @@
     pictures,
     alt,
     watch,
+    socket,
     view,
     playing = $bindable(false),
+    autoplay = false,
+    held = $bindable(false),
     class: className,
     children,
     edgeControls = false,
@@ -36,10 +53,18 @@
     /** What a screen reader says the picture is. */
     alt: string;
     watch?: CameraWatch | undefined;
+    /** Where the H.264 live view goes when WebRTC does not connect. */
+    socket?: CameraSocket | undefined;
     /** A module's own live view of the camera, drawn in place of the core's. */
     view?: Snippet<[Camera]> | undefined;
-    /** Whether the live view runs. A stream runs only while somebody asked for it. */
+    /** Whether the live view runs: somebody pressed play, or autoplay is on and
+     * the picture is seen. */
     playing?: boolean;
+    /** Play the live view while the picture is on screen in a shown tab. */
+    autoplay?: boolean;
+    /** Whether the live view waits for the person's play. A host that may
+     * mount the picture again keeps it, so a stop outlasts the picture. */
+    held?: boolean;
     class?: string | undefined;
     /** Drawn over the picture, such as a badge. */
     children?: Snippet;
@@ -109,16 +134,22 @@
   const livable = $derived(
     (view !== undefined && still !== undefined) ||
       pictures.live !== undefined ||
-      (camera.watch && watch !== undefined),
+      (camera.watch && (watch !== undefined || socket !== undefined)),
   );
   const live = $derived(livable && playing && camera.serving);
-  // Whether the last live view did not start, which the picture says until
-  // it is played again.
-  let stalled = $state(false);
+  // Why the last live view did not start, which the picture says until it is
+  // played again.
+  let stalled = $state<
+    | 'printerDetailCameras.liveFailed'
+    | 'printerDetailCameras.liveNeedsHttps'
+    | undefined
+  >(undefined);
   let confirmed = $state(false);
+  // An auto-playing view keeps its wish to play, so it starts again when the
+  // camera is served again.
   $effect(() => {
     if (!camera.serving) {
-      playing = false;
+      if (!autoplay) playing = false;
       confirmed = false;
     }
   });
@@ -128,17 +159,69 @@
     confirmed = true;
     if (tools) tools.pictureFailed = false;
   };
-  const fail = (): void => {
+  // Whether the person stopped the live view, or it did not start, is `held`.
+  // Either way it waits for their play, so scrolling never starts it again.
+  const fail = (needsHttps = false): void => {
     playing = false;
-    stalled = true;
+    stalled = needsHttps
+      ? 'printerDetailCameras.liveNeedsHttps'
+      : 'printerDetailCameras.liveFailed';
+    held = true;
     if (tools) tools.liveFailed = true;
   };
 
+  // Which carriage the H.264 view runs on. It is chosen again on every play,
+  // so a press after a failure tries the page's preferred one first.
+  let carriage = $derived<'webrtc' | 'socket'>(
+    live && watch !== undefined ? carriageFirst() : 'socket',
+  );
+  const webrtcFailed = (unreachable: boolean): void => {
+    if (socket === undefined) {
+      fail();
+
+      return;
+    }
+    // A camera that did not open, or a connection that dropped, says nothing
+    // of the other cameras.
+    if (unreachable) rememberUnreachable();
+    carriage = 'socket';
+  };
+
+  // Whether an H.264 view has a moving picture on screen. Until it does, the
+  // last frame of this camera is shown grayed out, or the still when there is
+  // none, so starting a view never blanks the picture.
+  let showing = $state(false);
+  const onPicture = (now: boolean): void => {
+    showing = now;
+    if (now) confirm();
+  };
+  const previous = $derived(lastFrame(camera.name));
+  const h264 = $derived(view === undefined && pictures.live === undefined);
+  const faded = $derived.by((): string | undefined => {
+    if (!h264) return undefined;
+    if (live) return showing ? undefined : (previous ?? still);
+    return still === undefined ? previous : undefined;
+  });
+
+  // A view that stops while it is not seen keeps its connection a while, so
+  // it plays at once when it is seen again (live-sessions.ts). A stop the
+  // person pressed hangs up, once the view has let go of the connection.
   const toggle = (): void => {
-    stalled = false;
+    stalled = undefined;
     if (tools) tools.liveFailed = false;
     confirmed = false;
     playing = !playing;
+    held = !playing;
+    if (!playing) {
+      const name = camera.name;
+      void tick().then(() => {
+        hangUp(name);
+      });
+    }
+  };
+
+  const follow = (seen: boolean): void => {
+    if (!held) playing = seen;
   };
 </script>
 
@@ -183,6 +266,7 @@
 <AspectRatio
   ratio={16 / 9}
   class={['relative overflow-hidden bg-muted', className]}
+  {@attach autoplay ? whileSeen(follow) : undefined}
 >
   <!-- The words sit under the pictures, so they show until a picture loads
        over them. A playing live view sits over the still frame: a camera
@@ -213,6 +297,13 @@
             class="absolute inset-0 size-full object-contain"
           />
         {/if}
+        {#if faded !== undefined}
+          <img
+            src={faded}
+            alt={live || still !== undefined ? '' : alt}
+            class="absolute inset-0 size-full object-contain opacity-60 grayscale"
+          />
+        {/if}
         {#if live && view !== undefined}
           <div class="absolute inset-0">
             {@render view(camera)}
@@ -223,15 +314,25 @@
             {alt}
             class="absolute inset-0 size-full object-contain"
             onload={confirm}
-            onerror={fail}
+            onerror={() => {
+              fail();
+            }}
           />
-        {:else if live && watch !== undefined}
+        {:else if live && carriage === 'webrtc' && watch !== undefined}
           <WebrtcView
             camera={camera.name}
             label={alt}
             {watch}
+            onFail={webrtcFailed}
+            {onPicture}
+          />
+        {:else if live && socket !== undefined}
+          <SocketView
+            camera={camera.name}
+            open={() => socket(camera.name)}
+            label={alt}
             onFail={fail}
-            onPlaying={confirm}
+            {onPicture}
           />
         {/if}
       </div>
@@ -256,11 +357,11 @@
         : t('printerCameras.connecting')}</span
     >
   {/if}
-  {#if stalled}
+  {#if stalled !== undefined}
     <p
       class="absolute inset-x-0 bottom-0 bg-background/80 px-3 py-2 text-sm text-destructive"
     >
-      {t('printerDetailCameras.liveFailed')}
+      {t(stalled)}
     </p>
   {/if}
   {@render children?.()}
